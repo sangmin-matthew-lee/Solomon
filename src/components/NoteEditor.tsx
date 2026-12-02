@@ -42,17 +42,19 @@ interface Props {
   proof: Proof;
   onToggleProof: (measure: number) => void;
   pdf: { data: ArrayBuffer | null; busy: boolean; onUpload: (f: File) => void; onRemove: () => void };
+  /** open in input mode at the first measure (new songs) */
+  startInInput?: boolean;
 }
 
 type Mode = 'select' | 'input' | 'lyrics' | 'chords';
 const DURATION_KEYS: Record<string, number> = { '3': 0.25, '4': 0.5, '5': 1, '6': 2, '7': 4 };
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 
-export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canRedo, proof, onToggleProof, pdf }: Props) {
+export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canRedo, proof, onToggleProof, pdf, startInInput }: Props) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<Mode>('select');
+  const [mode, setMode] = useState<Mode>(startInInput ? 'input' : 'select');
   const [selected, setSelected] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<QCursor | null>(null);
+  const [cursor, setCursor] = useState<QCursor | null>(startInInput ? { part: 0, measure: 0, staff: '1', voice: '1', q: 0 } : null);
   const [durKey, setDurKey] = useState('5');
   const [dotted, setDotted] = useState(false);
   const [verse, setVerse] = useState(1);
@@ -94,6 +96,8 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
   };
 
   // --- actions ---------------------------------------------------------------
+  // Shift+letter in input mode adds to the last *note* written (not a rest written after it)
+  const lastNote = useRef<string | null>(null);
   const writeNote = (step: Pitch['step'] | null) => {
     if (!cursor) return;
     const c = cursor;
@@ -102,7 +106,10 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
       return writeAtCursor(d, toCursor(d, c), step, dur);
     });
     // measure lengths/count don't change by writing a note, so the pre-edit doc is fine here
-    if (res) setCursor(advanceQ(doc, c, quarters));
+    if (res) {
+      setCursor(advanceQ(doc, c, quarters));
+      if (step !== null && res.select) lastNote.current = res.select;
+    }
   };
 
   const setDurationOfSelected = (key: string, dot = false) => {
@@ -247,7 +254,10 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     if (mode === 'input') {
       if (e.key === 'Escape') return setMode('select');
       if (LETTERS.includes(upper) && !e.shiftKey) return void (e.preventDefault(), writeNote(upper as Pitch['step']));
-      if (LETTERS.includes(upper) && e.shiftKey && selected) return void run((d) => addChordNote(d, selected, upper as Pitch['step']));
+      if (LETTERS.includes(upper) && e.shiftKey && (lastNote.current ?? selected)) {
+        const target = (lastNote.current ?? selected)!;
+        return void run((d) => addChordNote(d, target, upper as Pitch['step']));
+      }
       if (e.key === '0') return writeNote(null);
       if (DURATION_KEYS[e.key]) return setDurKey(e.key);
       if (e.key === '.') return setDotted((x) => !x);

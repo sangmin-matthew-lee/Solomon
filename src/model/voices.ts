@@ -22,6 +22,7 @@ const NAME_PATTERNS: { re: RegExp; labels: string[] }[] = [
   { re: /^(b|b\.|bas\.?|bass|baritone|bar\.?|베이스|바리톤)(\s*\d)?$/i, labels: ['B'] },
 ];
 const ACCOMP_RE = /(piano|pno|r\.?\s*h\.?|l\.?\s*h\.?|organ|keyboard|피아노|반주|오르간|guitar|기타)/i;
+const MELODY_RE = /^(melody|lead|vocals?|voice|멜로디|선율|주선율|보컬)$/i;
 
 export function guessLabels(name: string): string[] | null {
   const n = name.trim();
@@ -31,7 +32,7 @@ export function guessLabels(name: string): string[] | null {
 
 export function defaultRole(part: Part): 'vocal' | 'accomp' {
   if (ACCOMP_RE.test(part.name)) return 'accomp';
-  if (guessLabels(part.name)) return 'vocal';
+  if (guessLabels(part.name) || MELODY_RE.test(part.name.trim())) return 'vocal';
   return part.hasLyrics ? 'vocal' : 'accomp';
 }
 

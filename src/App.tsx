@@ -9,6 +9,7 @@ import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { UploadPage } from './pages/UploadPage';
 import { EditorPage } from './pages/EditorPage';
+import { NewSongPage } from './pages/NewSongPage';
 
 export function LangToggle() {
   const { lang, setLang, t } = useI18n();
@@ -56,6 +57,14 @@ export default function App() {
           element={
             <RequireLeader>
               <UploadPage />
+            </RequireLeader>
+          }
+        />
+        <Route
+          path="/new-song"
+          element={
+            <RequireLeader>
+              <NewSongPage />
             </RequireLeader>
           }
         />

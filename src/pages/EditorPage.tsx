@@ -297,6 +297,7 @@ export function EditorPage() {
             proof={proof}
             onToggleProof={toggleProof}
             pdf={pdfProps}
+            startInInput={params.get('input') === '1'}
           />
         )}
         {tab === 'voices' && previewXml && <VoiceAssignment model={model} xml={previewXml} onChange={onSettings} />}
