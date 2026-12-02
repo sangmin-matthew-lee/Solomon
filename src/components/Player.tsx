@@ -1,0 +1,252 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { StoredModel } from '../data/api';
+import { useI18n } from '../i18n';
+import { resolveScore } from '../model/voices';
+import { PlaybackEngine, type EngineState, type MixerChannel } from '../playback/engine';
+import { playOrder } from '../playback/form';
+import type { DivisiMode } from '../playback/timeline';
+import { prepareRenderXml } from '../render/prepare';
+import { semitoneShift } from '../render/transposeXml';
+import { ScoreView, type MeasureRange } from './ScoreView';
+
+interface Prefs {
+  mixer: Record<string, MixerChannel>;
+  divisi: Record<string, DivisiMode>;
+  tempoPct: number;
+  loop: MeasureRange | null;
+  myPart: string | null;
+}
+
+const PRESET_LOW = 0.3;
+const DEFAULT_PREFS: Prefs = { mixer: {}, divisi: {}, tempoPct: 100, loop: null, myPart: null };
+
+function loadPrefs(key: string): Prefs {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...DEFAULT_PREFS, ...JSON.parse(raw) } : DEFAULT_PREFS;
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+interface Props {
+  model: StoredModel;
+  xml: string;
+  /** localStorage key for this listener's settings (per song) */
+  storageKey: string;
+  header?: ReactNode;
+}
+
+export function Player({ model, xml, storageKey, header }: Props) {
+  const { t } = useI18n();
+  const { score, settings } = model;
+  const rs = useMemo(() => resolveScore(score, settings), [score, settings]);
+  const order = useMemo(() => playOrder(score.measures), [score]);
+  const renderXml = useMemo(() => prepareRenderXml(xml, score, settings), [xml, score, settings]);
+
+  // callers remount the player (key) when the song changes, so prefs load once
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(storageKey));
+  useEffect(() => localStorage.setItem(storageKey, JSON.stringify(prefs)), [storageKey, prefs]);
+  const update = (p: Partial<Prefs>) => setPrefs((old) => ({ ...old, ...p }));
+
+  const [engine] = useState(() => new PlaybackEngine());
+  const [state, setState] = useState<EngineState>({ playing: false, loading: false, pos: 0, measure: 0, activeIds: new Set() });
+  const [soundError, setSoundError] = useState(false);
+  useEffect(() => engine.subscribe(setState), [engine]);
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  const bpm = (settings.tempo * prefs.tempoPct) / 100;
+  useEffect(() => {
+    engine.setSemitones(semitoneShift(score.originalKeyFifths, settings.transpose));
+    engine.setScore(rs, order);
+  }, [engine, rs, order, score.originalKeyFifths, settings.transpose]);
+  useEffect(() => engine.setMixer(prefs.mixer), [engine, prefs.mixer, rs]);
+  useEffect(() => engine.setDivisi(prefs.divisi), [engine, prefs.divisi, rs]);
+  useEffect(() => engine.setTempo(bpm), [engine, bpm]);
+  useEffect(() => engine.setLoop(prefs.loop), [engine, prefs.loop, rs]);
+
+  const mineIds = useMemo(() => {
+    if (!prefs.myPart) return undefined;
+    const v = rs.voices.find((x) => x.label === prefs.myPart);
+    if (!v) return undefined;
+    return new Set([...rs.assignment].filter(([, ids]) => ids.includes(v.id)).map(([id]) => id));
+  }, [prefs.myPart, rs]);
+
+  // voices that have chords of their own (divisi possible)
+  const divisiVoices = useMemo(() => {
+    const seen = new Map<string, number>();
+    const out = new Set<string>();
+    const vocal = new Set(rs.voices.filter((v) => v.kind === 'vocal').map((v) => v.id));
+    for (const n of score.notes) {
+      if (!n.chordId || n.chordSize < 2) continue;
+      for (const v of rs.assignment.get(n.id) ?? []) {
+        const k = `${n.chordId}|${v}`;
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+        if (seen.get(k)! >= 2 && vocal.has(v)) out.add(v);
+      }
+    }
+    return out;
+  }, [score, rs]);
+
+  const channel = (id: string): MixerChannel => prefs.mixer[id] ?? { volume: 1, mute: false, solo: false };
+  const setChannel = (id: string, c: Partial<MixerChannel>) =>
+    update({ mixer: { ...prefs.mixer, [id]: { ...channel(id), ...c } }, myPart: c.volume !== undefined ? null : prefs.myPart });
+
+  const applyPreset = (label: string | null) => {
+    const mixer: Record<string, MixerChannel> = {};
+    const target = label ? rs.voices.find((v) => v.label === label) : undefined;
+    for (const v of rs.voices) mixer[v.id] = { volume: !target || v.id === target.id ? 1 : PRESET_LOW, mute: false, solo: false };
+    update({ mixer, myPart: target ? label : null });
+  };
+
+  // loop selection on touch: tap start, tap end
+  const [loopPick, setLoopPick] = useState<null | { stage: 'start' } | { stage: 'end'; from: number }>(null);
+  const onMeasureTap = (m: number) => {
+    if (loopPick?.stage === 'start') return setLoopPick({ stage: 'end', from: m });
+    if (loopPick?.stage === 'end') {
+      update({ loop: { from: Math.min(loopPick.from, m), to: Math.max(loopPick.from, m) } });
+      return setLoopPick(null);
+    }
+    // seek: the next time this measure is played from the current position, else its first time
+    const after = order.findIndex((x, i) => x === m && i >= state.pos);
+    const pos = after >= 0 ? after : order.indexOf(m);
+    if (pos >= 0) engine.seek(pos);
+  };
+
+  const togglePlay = async () => {
+    if (engine.isPlaying) return engine.pause();
+    try {
+      setSoundError(false);
+      await engine.play();
+    } catch (e) {
+      console.error(e);
+      setSoundError(true);
+    }
+  };
+
+  const presets = (['S', 'A', 'T', 'B'] as const).filter((l) => rs.voices.some((v) => v.label === l));
+  const [mixerOpen, setMixerOpen] = useState(false);
+  const label = (m: number) => score.measures[m]?.label ?? String(m + 1);
+
+  return (
+    <div className="player">
+      <div className="player-bar">
+        {header}
+        <div className="transport">
+          <button className="primary big" onClick={togglePlay} aria-label={state.playing ? t('player.pause') : t('player.play')}>
+            {state.playing ? '❚❚' : '▶'}
+          </button>
+          <button
+            onClick={() => {
+              engine.stop();
+              engine.seek(0);
+            }}
+            aria-label={t('player.toStart')}
+            title={t('player.toStart')}
+          >
+            ⏮
+          </button>
+          <span className="measure-no">{t('player.measure', { n: label(state.measure) })}</span>
+          {state.loading && <span className="muted">{t('player.loadingSound')}</span>}
+          {soundError && <span className="error">{t('player.soundError')}</span>}
+        </div>
+
+        <div className="tempo">
+          <label>
+            {t('player.tempo')} {prefs.tempoPct}%
+            <input type="range" min={50} max={120} step={5} value={prefs.tempoPct} onChange={(e) => update({ tempoPct: Number(e.target.value) })} />
+          </label>
+          <span className="muted">
+            ♩={Math.round(bpm)} ({t('player.original')} {Math.round(settings.tempo)})
+          </span>
+        </div>
+
+        <div className="presets" role="group" aria-label={t('player.myPart')}>
+          <span className="muted">{t('player.myPart')}</span>
+          {presets.map((l) => (
+            <button key={l} className={prefs.myPart === l ? 'selected' : ''} onClick={() => applyPreset(l)} style={{ borderColor: rs.voices.find((v) => v.label === l)?.color }}>
+              {l}
+            </button>
+          ))}
+          <button className={!prefs.myPart ? 'selected' : ''} onClick={() => applyPreset(null)}>
+            {t('player.allParts')}
+          </button>
+          <button onClick={() => setMixerOpen((o) => !o)} aria-expanded={mixerOpen}>
+            {t('player.mixer')} {mixerOpen ? '▴' : '▾'}
+          </button>
+        </div>
+
+        <div className="loop">
+          {prefs.loop ? (
+            <>
+              <span className="loop-label">🔁 {t('player.loop.range', { from: label(prefs.loop.from), to: label(prefs.loop.to) })}</span>
+              <button onClick={() => update({ loop: null })}>{t('player.loop.clear')}</button>
+            </>
+          ) : loopPick ? (
+            <>
+              <span className="loop-label">{loopPick.stage === 'start' ? t('player.loop.pickStart') : t('player.loop.pickEnd')}</span>
+              <button onClick={() => setLoopPick(null)}>{t('common.cancel')}</button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => setLoopPick({ stage: 'start' })}>🔁 {t('player.loop')}</button>
+              <span className="muted hide-touch">{t('player.loop.hintDesktop')}</span>
+            </>
+          )}
+        </div>
+
+        {mixerOpen && (
+          <div className="mixer">
+            {rs.voices.map((v) => {
+              const c = channel(v.id);
+              return (
+                <div className="channel" key={v.id}>
+                  <span className="swatch" style={{ background: v.color }} />
+                  <span className="channel-name">{v.label}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(c.volume * 100)}
+                    aria-label={`${v.label} volume`}
+                    onChange={(e) => setChannel(v.id, { volume: Number(e.target.value) / 100 })}
+                  />
+                  <button className={c.mute ? 'selected' : ''} onClick={() => setChannel(v.id, { mute: !c.mute })} title={t('player.mute')}>
+                    M
+                  </button>
+                  <button className={c.solo ? 'selected' : ''} onClick={() => setChannel(v.id, { solo: !c.solo })} title={t('player.solo')}>
+                    S
+                  </button>
+                  {divisiVoices.has(v.id) && (
+                    <select
+                      value={prefs.divisi[v.id] ?? 'both'}
+                      aria-label={t('player.divisi')}
+                      onChange={(e) => update({ divisi: { ...prefs.divisi, [v.id]: e.target.value as DivisiMode } })}
+                    >
+                      <option value="both">{t('player.divisi.both')}</option>
+                      <option value="upper">{t('player.divisi.upper')}</option>
+                      <option value="lower">{t('player.divisi.lower')}</option>
+                    </select>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <ScoreView
+        xml={renderXml}
+        activeIds={state.activeIds}
+        mineIds={mineIds}
+        follow={state.playing}
+        range={loopPick?.stage === 'end' ? { from: loopPick.from, to: loopPick.from } : prefs.loop}
+        onMeasureTap={onMeasureTap}
+        onMeasureDrag={(r) => {
+          setLoopPick(null);
+          update({ loop: r });
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,320 @@
+import type { ResolvedScore } from '../model/types';
+import { loopSlice } from './form';
+import { createVoiceInstrument, loadPianoBuffers, type VoiceInstrument } from './piano';
+import { buildTimeline, posAt, type DivisiMode, type PlayNote, type Timeline } from './timeline';
+
+export interface MixerChannel {
+  volume: number; // 0..1
+  mute: boolean;
+  solo: boolean;
+}
+
+export interface EngineState {
+  playing: boolean;
+  loading: boolean;
+  /** play-order position and written measure under the playhead */
+  pos: number;
+  measure: number;
+  activeIds: Set<string>;
+}
+
+const LOOKAHEAD_S = 0.25;
+const TICK_MS = 25;
+const VELOCITY = 85;
+
+interface Segment {
+  tick: number; // unrolled tick where the segment starts
+  time: number; // AudioContext time at that tick
+}
+
+/**
+ * Schedules model notes into per-voice samplers. Each voice has its own GainNode so volume,
+ * mute and solo act per voice (the mixing unit), not per staff.
+ */
+export class PlaybackEngine {
+  private ctx: AudioContext | null = null;
+  private gains = new Map<string, GainNode>();
+  private instruments = new Map<string, VoiceInstrument>();
+  private rs: ResolvedScore | null = null;
+  private order: number[] = [];
+  private tl: Timeline | null = null;
+  private divisi: Record<string, DivisiMode> = {};
+  private mixer: Record<string, MixerChannel> = {};
+  private bpm = 100;
+  private loop: { from: number; to: number } | null = null;
+
+  private playing = false;
+  private segment: Segment = { tick: 0, time: 0 };
+  private nextIndex = 0; // index into tl.notes
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private raf = 0;
+  private handles: { stop: (t?: number) => void; endTime: number }[] = [];
+  private prevSegment: Segment | null = null;
+  private pausedTick = 0;
+  private listeners = new Set<(s: EngineState) => void>();
+  private loading = false;
+
+  subscribe(fn: (s: EngineState) => void) {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  }
+
+  setScore(rs: ResolvedScore, order: number[]) {
+    const wasPlaying = this.playing;
+    const tick = this.currentTick();
+    this.rs = rs;
+    this.order = order;
+    this.rebuild();
+    if (wasPlaying) this.restartAt(tick);
+  }
+
+  setDivisi(divisi: Record<string, DivisiMode>) {
+    this.divisi = divisi;
+    const tick = this.currentTick();
+    this.rebuild();
+    if (this.playing) this.restartAt(tick);
+  }
+
+  setMixer(mixer: Record<string, MixerChannel>) {
+    this.mixer = mixer;
+    this.applyGains();
+  }
+
+  setTempo(bpm: number) {
+    if (bpm === this.bpm) return;
+    const tick = this.currentTick();
+    this.bpm = bpm;
+    if (this.playing) this.restartAt(tick);
+  }
+
+  /** Loop written measures [from, to] (0-based, inclusive), or null to clear. */
+  setLoop(loop: { from: number; to: number } | null) {
+    this.loop = loop;
+    if (this.playing) {
+      const tick = this.currentTick();
+      const r = this.loopRange();
+      this.restartAt(r && (tick < r.start || tick >= r.end) ? r.start : tick);
+    }
+  }
+
+  get isPlaying() {
+    return this.playing;
+  }
+
+  async play(fromPos?: number) {
+    if (!this.tl) return;
+    if (!this.ctx) this.ctx = new AudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    await this.ensureInstruments();
+    let tick = fromPos !== undefined ? this.tl.posStart[fromPos] ?? 0 : this.pausedTick;
+    const r = this.loopRange();
+    if (r && (tick < r.start || tick >= r.end)) tick = r.start;
+    if (tick >= this.tl.total) tick = 0;
+    this.playing = true;
+    this.restartAt(tick);
+    this.timer = setInterval(() => this.schedule(), TICK_MS);
+    const frame = () => {
+      this.emit();
+      if (this.playing) this.raf = requestAnimationFrame(frame);
+    };
+    this.raf = requestAnimationFrame(frame);
+  }
+
+  pause() {
+    if (!this.playing) return;
+    this.pausedTick = this.currentTick();
+    this.halt();
+    this.emit();
+  }
+
+  stop() {
+    this.halt();
+    this.pausedTick = 0;
+    this.emit();
+  }
+
+  /** Move the playhead to a play-order position (keeps playing if playing). */
+  seek(pos: number) {
+    if (!this.tl) return;
+    const tick = this.tl.posStart[pos] ?? 0;
+    if (this.playing) this.restartAt(tick);
+    else {
+      this.pausedTick = tick;
+      this.emit();
+    }
+  }
+
+  dispose() {
+    this.halt();
+    void this.ctx?.close();
+    this.ctx = null;
+    this.instruments.clear();
+    this.gains.clear();
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private rebuild() {
+    if (!this.rs) return;
+    this.tl = buildTimeline(this.rs, this.order, this.divisi);
+    if (this.ctx) void this.ensureInstruments();
+  }
+
+  private ticksPerSecond() {
+    const tpq = this.rs?.score.ticksPerQuarter ?? 1;
+    return (this.bpm / 60) * tpq;
+  }
+
+  private loopRange(): { start: number; end: number } | null {
+    if (!this.loop || !this.tl) return null;
+    const s = loopSlice(this.order, this.loop.from, this.loop.to);
+    if (!s) return null;
+    const end = this.tl.posStart[s.end + 1] ?? this.tl.total;
+    return { start: this.tl.posStart[s.start], end };
+  }
+
+  private currentTick(): number {
+    if (!this.playing || !this.ctx) return this.pausedTick;
+    const now = this.ctx.currentTime;
+    // just after a loop wrap is scheduled, the old segment is still sounding
+    const seg = now < this.segment.time && this.prevSegment ? this.prevSegment : this.segment;
+    const tick = seg.tick + (now - seg.time) * this.ticksPerSecond();
+    return Math.max(tick, seg.tick);
+  }
+
+  private async ensureInstruments() {
+    if (!this.ctx || !this.rs) return;
+    const voices = this.rs.voices.filter((v) => !this.instruments.has(v.id));
+    if (!voices.length) return;
+    this.loading = true;
+    this.emit();
+    try {
+      const buffers = await loadPianoBuffers(this.ctx);
+      for (const v of voices) {
+        if (this.instruments.has(v.id)) continue;
+        const g = this.ctx.createGain();
+        g.connect(this.ctx.destination);
+        this.gains.set(v.id, g);
+        this.instruments.set(v.id, await createVoiceInstrument(this.ctx, g, buffers));
+      }
+      this.applyGains();
+    } finally {
+      this.loading = false;
+      this.emit();
+    }
+  }
+
+  private applyGains() {
+    if (!this.ctx || !this.rs) return;
+    const anySolo = this.rs.voices.some((v) => this.mixer[v.id]?.solo);
+    for (const v of this.rs.voices) {
+      const ch = this.mixer[v.id] ?? { volume: 1, mute: false, solo: false };
+      const audible = !ch.mute && (!anySolo || ch.solo);
+      const gain = audible ? ch.volume : 0;
+      this.gains.get(v.id)?.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  private silence() {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const h of this.handles) h.stop(now);
+    this.handles = [];
+  }
+
+  private halt() {
+    this.playing = false;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    cancelAnimationFrame(this.raf);
+    this.silence();
+  }
+
+  private restartAt(tick: number) {
+    if (!this.ctx || !this.tl) return;
+    this.silence();
+    this.prevSegment = null;
+    this.segment = { tick, time: this.ctx.currentTime + 0.05 };
+    this.nextIndex = firstNoteFrom(this.tl.notes, tick);
+    // notes already sounding at `tick` (started before it) restart from here
+    for (const n of this.tl.notes) {
+      if (n.start < tick && n.start + n.duration > tick) this.startNote(n, tick, n.start + n.duration);
+      if (n.start >= tick) break;
+    }
+    this.schedule();
+  }
+
+  private schedule() {
+    if (!this.ctx || !this.tl || !this.playing) return;
+    const tps = this.ticksPerSecond();
+    const horizon = this.segment.tick + (this.ctx.currentTime + LOOKAHEAD_S - this.segment.time) * tps;
+    const r = this.loopRange();
+    const end = r ? r.end : this.tl.total;
+    const notes = this.tl.notes;
+
+    while (this.nextIndex < notes.length && notes[this.nextIndex].start < Math.min(horizon, end)) {
+      const n = notes[this.nextIndex++];
+      this.startNote(n, n.start, Math.min(n.start + n.duration, end));
+    }
+
+    if (horizon >= end) {
+      const endTime = this.segment.time + (end - this.segment.tick) / tps;
+      if (r) {
+        // wrap the loop: new segment starts at loop start exactly when the loop ends
+        this.prevSegment = this.segment;
+        this.segment = { tick: r.start, time: endTime };
+        this.nextIndex = firstNoteFrom(notes, r.start);
+      } else if (this.ctx.currentTime >= endTime) {
+        this.stop();
+      }
+    }
+    // drop finished handles
+    const now = this.ctx.currentTime;
+    this.handles = this.handles.filter((h) => h.endTime > now - 0.5);
+  }
+
+  private startNote(n: PlayNote, from: number, to: number) {
+    const inst = this.instruments.get(n.voiceId);
+    if (!inst || !this.ctx) return;
+    const tps = this.ticksPerSecond();
+    const time = this.segment.time + (from - this.segment.tick) / tps;
+    const duration = Math.max(0.05, (to - from) / tps);
+    const handle = inst.start({ note: n.midi + this.semitones, velocity: VELOCITY, time, duration });
+    this.handles.push({ stop: handle, endTime: time + duration });
+  }
+
+  /** Semitone shift applied at play time (the leader's transpose). */
+  private semitones = 0;
+  setSemitones(n: number) {
+    this.semitones = n;
+  }
+
+  private emit() {
+    if (!this.tl) return;
+    const tick = this.currentTick();
+    const pos = Math.min(posAt(this.tl, tick), this.order.length - 1);
+    const active = new Set<string>();
+    if (this.playing) {
+      for (const n of this.tl.notes) {
+        if (n.start > tick) break;
+        if (n.start + n.duration > tick) {
+          // pick the tied segment under the playhead
+          if (n.ids.length === 1) active.add(n.ids[0]);
+          else for (const id of n.ids) active.add(id);
+        }
+      }
+    }
+    const s: EngineState = { playing: this.playing, loading: this.loading, pos, measure: this.order[pos] ?? 0, activeIds: active };
+    for (const l of this.listeners) l(s);
+  }
+}
+
+function firstNoteFrom(notes: PlayNote[], tick: number) {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid].start < tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}

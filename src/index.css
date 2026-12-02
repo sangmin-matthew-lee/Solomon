@@ -1,0 +1,429 @@
+:root {
+  --fg: #1d1d1f;
+  --muted: #6b6b70;
+  --bg: #fafaf7;
+  --card: #ffffff;
+  --line: #dcdcd6;
+  --accent: #3b5bdb;
+  --accent-soft: #e7ecff;
+  --danger: #c92a2a;
+  --playing: #e8590c;
+  --playing-mine: #d6336c;
+  font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.4rem;
+  margin: 0;
+}
+h2 {
+  font-size: 1.15rem;
+}
+h3 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+button,
+.button,
+select,
+input {
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+button,
+.button {
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+button.primary,
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 0.2rem;
+  min-height: 0;
+}
+button.big {
+  min-width: 56px;
+  min-height: 44px;
+  font-size: 1.1rem;
+}
+
+input[type='text'],
+input[type='email'],
+input[type='password'],
+input[type='number'],
+input:not([type]),
+select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.page.narrow {
+  max-width: 420px;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.75rem;
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.title-row h1,
+.title-row h2 {
+  margin-right: auto;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.85rem;
+}
+.error {
+  color: var(--danger);
+}
+.badge {
+  font-size: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  color: var(--muted);
+}
+.song-list {
+  list-style: none;
+  padding: 0;
+}
+.song-list li {
+  padding: 0.7rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.05rem;
+}
+.copy-link {
+  display: inline-flex;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+.copy-link input {
+  min-width: 0;
+  width: 22rem;
+  max-width: 60vw;
+}
+.file-pick {
+  display: block;
+  padding: 1.5rem;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  text-align: center;
+}
+.file-pick input {
+  display: block;
+  margin: 0.75rem auto 0;
+}
+.swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-right: 0.75rem;
+}
+.inline-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* ---------- player ---------- */
+.player {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.editor .player {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.player-bar {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.transport,
+.tempo,
+.presets,
+.loop {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.tempo label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tempo input[type='range'] {
+  width: min(50vw, 260px);
+}
+.measure-no {
+  font-variant-numeric: tabular-nums;
+  min-width: 4em;
+}
+.loop-label {
+  font-weight: 600;
+}
+.mixer {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.25rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.channel-name {
+  min-width: 3.5rem;
+  font-weight: 600;
+}
+.channel input[type='range'] {
+  flex: 1;
+  min-width: 100px;
+  max-width: 260px;
+}
+.channel button {
+  min-width: 36px;
+  justify-content: center;
+}
+@media (hover: none) {
+  .hide-touch {
+    display: none;
+  }
+}
+
+/* ---------- score ---------- */
+.score-scroll {
+  flex: 1;
+  overflow: auto;
+  background: #fff;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+.score-host svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.score-host {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.score-status {
+  padding: 2rem;
+  text-align: center;
+  color: var(--muted);
+}
+/* Korean lyrics: make sure a Hangul-capable font is used */
+.score-host svg text {
+  font-family: 'Times New Roman', Times, 'Apple SD Gothic Neo', 'Noto Serif KR', 'Noto Sans KR', 'Malgun Gothic', serif;
+}
+.score-host .measure-box {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: pointer;
+}
+g.measure.in-range > rect.measure-box {
+  fill: rgba(59, 91, 219, 0.1);
+}
+g.measure.in-drag > rect.measure-box {
+  fill: rgba(59, 91, 219, 0.2);
+}
+g.note.playing {
+  fill: var(--playing) !important;
+  color: var(--playing) !important;
+}
+g.note.playing.mine {
+  fill: var(--playing-mine) !important;
+  color: var(--playing-mine) !important;
+  stroke: var(--playing-mine);
+  stroke-width: 30;
+}
+.notes-clickable g.note {
+  cursor: pointer;
+}
+
+/* ---------- editor ---------- */
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.editor-bar {
+  padding: 0.5rem 0.75rem;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.title-input {
+  flex: 1;
+  min-width: 10rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+.warnings ul {
+  margin: 0.25rem 0;
+  max-height: 8rem;
+  overflow: auto;
+  font-size: 0.85rem;
+}
+.editor-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.voice-assign {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  flex: 1;
+  min-height: 0;
+}
+.voice-assign .score-scroll {
+  min-height: 50vh;
+}
+.parts-table th {
+  text-align: left;
+  padding-right: 0.75rem;
+}
+.parts-table td {
+  padding: 0.2rem 0.5rem 0.2rem 0;
+}
+.legend {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.popover {
+  position: fixed;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
+  padding: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 180px;
+}
+.key-tempo {
+  padding: 0.75rem;
+  max-width: 640px;
+}

@@ -1,0 +1,35 @@
+# Solomon
+
+Praise-team practice and score app. Spec: `PLAN.md`. Phase 1 (player + core leader tools) is implemented.
+
+## Commands
+- `npm run dev`: Vite dev server (needs `.env.local`, see `.env.example`)
+- `npm test`: Vitest unit tests (fixture tests skip when `fixtures/private/` is missing)
+- `npm run typecheck`, `npm run lint`, `npm run build`
+- `npx supabase start`: local Supabase (needs Docker). `npx supabase db reset` re-applies `supabase/migrations/`.
+- Create a leader (sign-up is disabled): `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/create-leader.mjs email password "Team name"`
+
+## Architecture
+- `src/import/parseMusicXml.ts`: MusicXML → internal model (`src/model/types.ts`). Injects deterministic ids
+  (`n{part}_{k}` on notes, `m{index}` on first-part measures) into the XML that Verovio renders, so SVG ↔ model link by id.
+  Applies §5 rules: split-stem chords advance by the shortest duration, trailing empty one-part measures dropped, measure-length warnings.
+- `src/model/voices.ts`: `resolveScore(score, settings)` builds mixer voices and note→voice assignment (rules 1.1–1.5); leader overrides live in `ScoreSettings`.
+- `src/render/transposeXml.ts`: transposition is done on the MusicXML DOM (not Verovio's `transpose`) so later key areas can be re-spelled; accidentals are recomputed.
+- `src/playback/`: `form.ts` unrolls repeats/voltas/D.C./D.S.; `timeline.ts` builds note events from the model (never Verovio MIDI); `engine.ts` schedules into one smplr Sampler + GainNode per voice sharing one set of piano buffers (`piano.ts`, public-domain Splendid Grand Piano samples from smpldsnds CDN).
+- `src/render/verovio.worker.ts`: Verovio WASM in a worker, one tall page (continuous scroll).
+- Data: Supabase. `scores` holds `draft`/`draft_xml` and `published`/`published_xml`; team members read only via the `get_shared_score` / `get_team` RPCs.
+
+## Decisions (agreed with the user)
+- React + Vite, npm, Korean/English UI toggle (Korean default), Cloudflare Pages, public repo.
+- Leaders: email+password, several leaders each owning their own scores; no sign-up.
+- Draft + explicit Publish; share link per song (stable across edits and re-imports), plus a per-leader team page listing published+shared songs. Unshare shows "not available". Hard delete.
+- Stored: original upload (Storage `originals/`), model JSON, and render XML.
+- Playback follows repeats/voltas/D.C./D.S.; only the first tempo is used (others warned). All lyric verses rendered.
+- One merged "Piano" channel for accompaniment; "my part" preset = chosen voice 100 %, all others incl. piano 30 %.
+- Member mixer/tempo/loop/divisi saved in localStorage per song. Divisi is the member's choice (default both), playback only.
+- Loop: mouse drag on desktop, tap-start/tap-end on touch; loops cover every repeat pass inside the range.
+- Transpose is a stored setting: target opening key (spelling chosen by key), nearest direction by default with up/down override; later key areas re-spelled to the simplest key.
+- Re-import keeps title, tempo, transpose and link; per-note assignments reset.
+
+## Rules
+- The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`).
