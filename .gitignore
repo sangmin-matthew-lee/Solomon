@@ -38,3 +38,6 @@ supabase/.temp/
 supabase/.branches/
 test-results/
 playwright-report/
+# MIT-licensed nwc2musicxml test files are safe to commit
+!fixtures/nwc2musicxml/
+!fixtures/nwc2musicxml/**

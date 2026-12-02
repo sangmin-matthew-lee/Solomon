@@ -1,8 +1,10 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { ImportError, parseMusicXml, type ParseResult } from './parseMusicXml';
+import { readNwc } from './nwc/nwcFile';
+import { NwcConversionError, nwctxtToMusicXml } from './nwc/nwc2musicxml';
 
 /** Error codes shown to the leader through i18n (`import.error.<code>`). */
-export type ImportErrorCode = 'musescore' | 'nwc' | 'unsupported' | 'mxl-broken' | 'xml-parse' | 'timewise' | 'not-musicxml' | 'no-parts';
+export type ImportErrorCode = 'musescore' | 'nwc-old' | 'nwc-broken' | 'unsupported' | 'mxl-broken' | 'xml-parse' | 'timewise' | 'not-musicxml' | 'no-parts';
 
 export function fileKind(name: string): 'xml' | 'mxl' | 'musescore' | 'nwc' | 'other' {
   const ext = name.toLowerCase().split('.').pop() ?? '';
@@ -35,7 +37,18 @@ export function unzipMxl(bytes: Uint8Array): string {
 export async function readScoreFile(file: File): Promise<ParseResult> {
   const kind = fileKind(file.name);
   if (kind === 'musescore') throw new ImportError('musescore');
-  if (kind === 'nwc') throw new ImportError('nwc');
+  if (kind === 'nwc') {
+    // NWC → MusicXML entirely in the browser, then the normal MusicXML import (§5 normalization)
+    const text = await readNwc(new Uint8Array(await file.arrayBuffer()));
+    let xml: string;
+    try {
+      xml = nwctxtToMusicXml(text);
+    } catch (e) {
+      if (e instanceof NwcConversionError && e.message === 'old') throw new ImportError('nwc-old');
+      throw new ImportError('nwc-broken');
+    }
+    return parseMusicXml(xml);
+  }
   if (kind === 'other') throw new ImportError('unsupported');
   const xml = kind === 'mxl' ? unzipMxl(new Uint8Array(await file.arrayBuffer())) : await file.text();
   return parseMusicXml(xml);
