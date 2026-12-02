@@ -17,6 +17,14 @@ export interface ScoreRow {
   published_at: string | null;
   original_filename: string | null;
   created_at: string;
+  pdf_path: string | null;
+  proof: Proof;
+}
+
+/** Proofreading checklist (leader only): checked measures, and checked measures edited afterwards. */
+export interface Proof {
+  checked: number[];
+  flagged: number[];
 }
 
 export interface ScoreListItem {
@@ -62,7 +70,7 @@ export async function getScore(id: string): Promise<ScoreRow> {
   return check(
     await supabase
       .from('scores')
-      .select('id,title,share_slug,is_shared,draft,draft_xml,draft_updated_at,published_at,original_filename,created_at')
+      .select('id,title,share_slug,is_shared,draft,draft_xml,draft_updated_at,published_at,original_filename,created_at,pdf_path,proof')
       .eq('id', id)
       .single(),
   ) as ScoreRow;
@@ -92,9 +100,10 @@ export async function createScore(model: StoredModel, xml: string, file: File): 
   return row.id;
 }
 
-export async function saveDraft(id: string, title: string, model: StoredModel, xml?: string) {
+export async function saveDraft(id: string, title: string, model: StoredModel, xml?: string, proof?: Proof) {
   const patch: Record<string, unknown> = { title, draft: { ...model, score: { ...model.score, title } } };
   if (xml !== undefined) patch.draft_xml = xml;
+  if (proof !== undefined) patch.proof = proof;
   check(await supabase.from('scores').update(patch).eq('id', id));
 }
 
@@ -124,8 +133,10 @@ export async function setShared(id: string, shared: boolean) {
 export async function deleteScore(id: string) {
   const { data: u } = await supabase.auth.getUser();
   const folder = `${u.user!.id}/${id}`;
-  const files = await supabase.storage.from('originals').list(folder);
-  if (files.data?.length) await supabase.storage.from('originals').remove(files.data.map((f) => `${folder}/${f.name}`));
+  for (const bucket of ['originals', 'pdfs']) {
+    const files = await supabase.storage.from(bucket).list(folder);
+    if (files.data?.length) await supabase.storage.from(bucket).remove(files.data.map((f) => `${folder}/${f.name}`));
+  }
   check(await supabase.from('scores').delete().eq('id', id));
 }
 
@@ -150,4 +161,26 @@ export async function getMyLeader(): Promise<{ display_name: string; team_slug: 
 export async function updateDisplayName(name: string) {
   const { data: u } = await supabase.auth.getUser();
   check(await supabase.from('leaders').update({ display_name: name }).eq('id', u.user!.id));
+}
+
+// --- original PDF (leader only) ------------------------------------------------------------
+
+export async function uploadPdf(scoreId: string, file: File): Promise<string> {
+  const { data: u } = await supabase.auth.getUser();
+  const path = `${u.user!.id}/${scoreId}/${Date.now()}.pdf`;
+  check(await supabase.storage.from('pdfs').upload(path, file, { contentType: 'application/pdf' }));
+  const old = (check(await supabase.from('scores').select('pdf_path').eq('id', scoreId).single()) as { pdf_path: string | null }).pdf_path;
+  check(await supabase.from('scores').update({ pdf_path: path }).eq('id', scoreId));
+  if (old) await supabase.storage.from('pdfs').remove([old]);
+  return path;
+}
+
+export async function downloadPdf(path: string): Promise<ArrayBuffer> {
+  const blob = check(await supabase.storage.from('pdfs').download(path)) as Blob;
+  return blob.arrayBuffer();
+}
+
+export async function removePdf(scoreId: string, path: string) {
+  await supabase.storage.from('pdfs').remove([path]);
+  check(await supabase.from('scores').update({ pdf_path: null }).eq('id', scoreId));
 }

@@ -141,6 +141,11 @@
       "originals": {
         "public": false,
         "file_size_limit": "20MiB"
+      },
+      // original scanned PDFs for proofreading, leader-only
+      "pdfs": {
+        "public": false,
+        "file_size_limit": "50MiB"
       }
     },
 

@@ -21,16 +21,34 @@ interface Props {
   /** mouse drag across measures (desktop) */
   onMeasureDrag?: (range: MeasureRange) => void;
   onNoteClick?: (noteId: string, anchor: { x: number; y: number }) => void;
+  /** editor: selected note/rest and input cursor (both by model note id) */
+  selectedId?: string | null;
+  cursorId?: string | null;
+  /** editor: proofreading state per measure index */
+  measureMarks?: Map<number, 'checked' | 'flagged'>;
+  /** lets the parent position overlays next to a note */
+  apiRef?: React.MutableRefObject<ScoreApi | null>;
   className?: string;
 }
 
+export interface ScoreApi {
+  rectOf(id: string): DOMRect | null;
+  scrollToId(id: string): void;
+}
+
+const NOTE_SELECTOR = 'g.note, g.rest, g.mRest';
+
+const isMeasureKey = (id: string) => /^m\d+$/.test(id);
+
 const measureOf = (el: Element | null): number | null => {
+  const box = el?.closest('[data-measure]');
+  if (box) return Number(box.getAttribute('data-measure'));
   const g = el?.closest('g.measure');
   const m = g?.id.match(/^m(\d+)$/);
   return m ? Number(m[1]) : null;
 };
 
-export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, onMeasureTap, onMeasureDrag, onNoteClick, className }: Props) {
+export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, onMeasureTap, onMeasureDrag, onNoteClick, selectedId, cursorId, measureMarks, apiRef, className }: Props) {
   const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -57,7 +75,6 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
     };
   }, []);
 
-  // id -> element index, rebuilt per render
   // id -> element of the current SVG; replaced (not mutated) on each render
   const [elements, setElements] = useState<Map<string, Element>>(() => new Map());
   useLayoutEffect(() => {
@@ -65,9 +82,11 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
     if (!host || !svg) return;
     host.innerHTML = svg;
     const map = new Map<string, Element>();
-    host.querySelectorAll('g.note, g.measure').forEach((el) => map.set(el.id, el));
-    // transparent hit/highlight box behind every measure
+    host.querySelectorAll(NOTE_SELECTOR).forEach((el) => map.set(el.id, el));
+    // transparent hit/highlight box per measure, in a layer *under* the whole system so a box
+    // never covers notes of the neighbouring measure (bboxes overlap through ties/lyrics)
     host.querySelectorAll<SVGGElement>('g.measure').forEach((g) => {
+      if (!isMeasureKey(g.id)) return;
       const b = g.getBBox();
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       r.setAttribute('x', String(b.x));
@@ -75,7 +94,10 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
       r.setAttribute('width', String(b.width));
       r.setAttribute('height', String(b.height + 400));
       r.setAttribute('class', 'measure-box');
-      g.insertBefore(r, g.firstChild);
+      r.setAttribute('data-measure', g.id.slice(1));
+      const layer = g.closest('g.system') ?? g;
+      layer.insertBefore(r, layer.firstChild);
+      map.set(g.id, r);
     });
     setElements(map);
   }, [svg]);
@@ -101,10 +123,35 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
     }
   }, [elements, noteColors]);
 
+  // editor: selection, cursor, proofreading marks
+  useLayoutEffect(() => {
+    for (const [id, el] of elements) {
+      if (isMeasureKey(id)) {
+        const mark = measureMarks?.get(Number(id.slice(1)));
+        el.classList.toggle('proof-checked', mark === 'checked');
+        el.classList.toggle('proof-flagged', mark === 'flagged');
+      } else {
+        el.classList.toggle('selected', id === selectedId);
+        el.classList.toggle('cursor', id === cursorId);
+      }
+    }
+  }, [elements, selectedId, cursorId, measureMarks]);
+
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      rectOf: (id) => elements.get(id)?.getBoundingClientRect() ?? null,
+      scrollToId: (id) => {
+        const el = elements.get(id);
+        if (el && scrollRef.current) scrollIntoViewIfNeeded(scrollRef.current, el.closest('g.system') ?? el);
+      },
+    };
+  }, [apiRef, elements]);
+
   // range highlight
   useLayoutEffect(() => {
     for (const [id, el] of elements) {
-      if (!el.classList.contains('measure')) continue;
+      if (!isMeasureKey(id)) continue;
       const m = Number(id.slice(1));
       const inRange = !!range && m >= Math.min(range.from, range.to) && m <= Math.max(range.from, range.to);
       el.classList.toggle('in-range', inRange);
@@ -134,7 +181,7 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
   useLayoutEffect(() => {
     if (!dragRange) return;
     for (const [id, el] of elements) {
-      if (!el.classList.contains('measure')) continue;
+      if (!isMeasureKey(id)) continue;
       const m = Number(id.slice(1));
       el.classList.toggle('in-drag', m >= Math.min(dragRange.from, dragRange.to) && m <= Math.max(dragRange.from, dragRange.to));
     }
@@ -172,8 +219,9 @@ export function ScoreView({ xml, noteColors, activeIds, mineIds, range, follow, 
       return;
     }
     const target = e.target as Element;
-    const note = target.closest('g.note');
-    if (note && onNoteClick) {
+    // a click in the empty part of a note's box (between head and stem) still selects that note
+    const note = target.closest(NOTE_SELECTOR) ?? (onNoteClick ? noteAtPoint(elements, e.clientX, e.clientY) : null);
+    if (note && onNoteClick && note.id) {
       onNoteClick(note.id, { x: e.clientX, y: e.clientY });
       return;
     }
@@ -208,4 +256,21 @@ function scrollIntoViewIfNeeded(container: HTMLElement, el: Element) {
   if (r.top >= c.top + margin && r.bottom <= c.bottom - margin * 0.5) return;
   const top = container.scrollTop + (r.top - c.top) - c.height * 0.2;
   container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+/** Smallest note/rest whose on-screen box contains the point. */
+function noteAtPoint(elements: Map<string, Element>, x: number, y: number): Element | null {
+  let best: Element | null = null;
+  let area = Infinity;
+  for (const [id, el] of elements) {
+    if (isMeasureKey(id)) continue;
+    const r = el.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    const a = r.width * r.height;
+    if (a < area) {
+      area = a;
+      best = el;
+    }
+  }
+  return best;
 }

@@ -313,10 +313,10 @@ select {
   pointer-events: all;
   cursor: pointer;
 }
-g.measure.in-range > rect.measure-box {
+rect.measure-box.in-range {
   fill: rgba(59, 91, 219, 0.1);
 }
-g.measure.in-drag > rect.measure-box {
+rect.measure-box.in-drag {
   fill: rgba(59, 91, 219, 0.2);
 }
 g.note.playing {
@@ -329,8 +329,12 @@ g.note.playing.mine {
   stroke: var(--playing-mine);
   stroke-width: 30;
 }
-.notes-clickable g.note {
+.notes-clickable g.note,
+.notes-clickable g.rest,
+.notes-clickable g.mRest {
   cursor: pointer;
+  /* whole box is clickable where supported (Chromium); ScoreView falls back to a box hit-test */
+  pointer-events: bounding-box;
 }
 
 /* ---------- editor ---------- */
@@ -426,4 +430,164 @@ g.note.playing.mine {
 .key-tempo {
   padding: 0.75rem;
   max-width: 640px;
+}
+
+/* ---------- note editor ---------- */
+.score-host g.selected,
+.score-host g.selected * {
+  fill: var(--accent) !important;
+  color: var(--accent) !important;
+}
+.score-host g.cursor {
+  outline: none;
+}
+.score-host g.cursor,
+.score-host g.cursor * {
+  fill: #0ca678 !important;
+  color: #0ca678 !important;
+}
+rect.measure-box.proof-checked {
+  fill: rgba(47, 158, 91, 0.08);
+}
+rect.measure-box.proof-flagged {
+  fill: rgba(230, 119, 0, 0.14);
+}
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.edit-toolbar .group {
+  display: inline-flex;
+  gap: 0.2rem;
+  align-items: center;
+  padding-right: 0.5rem;
+  border-right: 1px solid var(--line);
+}
+.edit-toolbar .group:last-child {
+  border-right: none;
+}
+.edit-toolbar button {
+  min-height: 32px;
+  padding: 0.2rem 0.5rem;
+}
+.edit-status {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  min-height: 1.6rem;
+}
+.edit-status .error {
+  font-weight: 600;
+}
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.split > * {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.split .pdf-pane {
+  border-right: 2px solid var(--line);
+}
+.pdf-pane .pdf-bar {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0.35rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.pdf-pane .pdf-scroll {
+  flex: 1;
+  overflow: auto;
+  background: #e9e9e4;
+}
+.pdf-pane canvas {
+  display: block;
+  margin: 0.5rem auto;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.overlay-input {
+  position: fixed;
+  z-index: 20;
+  width: 7rem;
+  font-size: 1rem;
+  padding: 0.2rem 0.35rem;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.proof-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  max-height: 7rem;
+  overflow: auto;
+}
+.proof-panel button {
+  min-height: 26px;
+  min-width: 2.2rem;
+  padding: 0 0.3rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.proof-panel button.checked {
+  background: #d3f9d8;
+  border-color: #2f9e44;
+}
+.proof-panel button.flagged {
+  background: #ffe8cc;
+  border-color: #e67700;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+.dialog {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 1rem;
+  width: min(480px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.dialog .row {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 0.25rem;
+  background: #f4f4f0;
 }

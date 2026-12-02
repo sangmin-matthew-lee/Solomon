@@ -91,10 +91,10 @@ test('leader uploads, transposes, publishes; member plays the shared link', asyn
   await phone.goto(shareUrl);
   await expect(phone.locator('.score-host g.note').first()).toBeVisible({ timeout: 30000 });
   await phone.getByRole('button', { name: /구간 반복|Loop/ }).tap();
-  await phone.locator('#m2 > rect.measure-box').tap({ force: true });
-  await phone.locator('#m4 > rect.measure-box').tap({ force: true });
+  await phone.locator('rect[data-measure="2"]').tap({ force: true });
+  await phone.locator('rect[data-measure="4"]').tap({ force: true });
   await expect(phone.getByText(/3–5마디 반복|m3–5/)).toBeVisible();
-  await expect(phone.locator('g.measure.in-range')).toHaveCount(3);
+  await expect(phone.locator('rect.measure-box.in-range')).toHaveCount(3);
   await phone.screenshot({ path: 'test-results/phone.png' });
 
   // unshare -> not available

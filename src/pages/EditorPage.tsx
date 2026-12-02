@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   deleteScore,
@@ -8,9 +8,16 @@ import {
   replaceOriginal,
   saveDraft,
   setShared,
+  uploadPdf,
+  downloadPdf,
+  removePdf,
+  type Proof,
   type ScoreRow,
   type StoredModel,
 } from '../data/api';
+import { parseMusicXml } from '../import/parseMusicXml';
+import { EditError, parseDoc, serialize, type EditResult } from '../edit/ops';
+import { NoteEditor, type ApplyResult } from '../components/NoteEditor';
 import { readScoreFile } from '../import/readScoreFile';
 import { defaultSettings } from '../model/voices';
 import type { ScoreSettings } from '../model/types';
@@ -23,7 +30,9 @@ import { KeyTempo } from '../components/KeyTempo';
 import { Player } from '../components/Player';
 import { importErrorMessage } from './UploadPage';
 
-type Tab = 'voices' | 'key' | 'preview';
+type Tab = 'edit' | 'voices' | 'key' | 'preview';
+
+const HISTORY_LIMIT = 100;
 
 export function EditorPage() {
   const { id = '' } = useParams();
@@ -37,16 +46,35 @@ export function EditorPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('voices');
+  const [tab, setTab] = useState<Tab>(params.get('new') === '1' ? 'voices' : 'edit');
+  const [xmlDirty, setXmlDirty] = useState(false);
+  const [proof, setProof] = useState<Proof>({ checked: [], flagged: [] });
+  const [history, setHistory] = useState<{ past: string[]; future: string[] }>({ past: [], future: [] });
+  const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  // newest xml for apply() calls made before React re-renders (e.g. two keys in a row)
+  const xmlRef = useRef('');
+  xmlRef.current = xml;
   const [showWarnings, setShowWarnings] = useState(params.get('new') === '1');
 
   const load = async () => {
     const r = await getScore(id);
     setRow(r);
-    setModel(r.draft);
-    setXml(r.draft_xml);
-    setTitle(r.draft.score.title || r.title);
+    // re-derive the model from the XML so it always matches it (ids are kept)
+    const fresh = parseMusicXml(r.draft_xml);
+    const t0 = r.draft.score.title || r.title;
+    // import-time warnings (e.g. a dropped trailing measure) can't be re-derived from the cleaned XML
+    const seen = new Set(fresh.score.warnings.map((w) => w.message));
+    const warnings = [...(r.draft.score.warnings ?? []).filter((w) => w.code !== 'measure-length' && !seen.has(w.message)), ...fresh.score.warnings];
+    setModel({ score: { ...fresh.score, title: t0, warnings }, settings: r.draft.settings });
+    setXml(fresh.renderXml);
+    xmlRef.current = fresh.renderXml;
+    setTitle(t0);
+    setProof(r.proof ?? { checked: [], flagged: [] });
     setDirty(false);
+    setXmlDirty(false);
+    if (r.pdf_path) downloadPdf(r.pdf_path).then(setPdfData).catch(() => setPdfData(null));
+    else setPdfData(null);
   };
   useEffect(() => {
     load().catch((e) => setError(String(e)));
@@ -83,13 +111,14 @@ export function EditorPage() {
 
   const save = () =>
     run(async () => {
-      await saveDraft(id, title, model);
+      await saveDraft(id, title, model, xmlDirty ? xml : undefined, proof);
       await load();
+      setHistory({ past: [], future: [] });
     });
 
   const publish = () =>
     run(async () => {
-      if (dirty) await saveDraft(id, title, model);
+      if (dirty) await saveDraft(id, title, model, xmlDirty ? xml : undefined, proof);
       await publishScore(id);
       await load();
     });
@@ -117,6 +146,72 @@ export function EditorPage() {
       await deleteScore(id);
       navigate('/');
     });
+  };
+
+  /** Run an edit op on the current XML; updates model, history and proofreading flags. */
+  const apply = (fn: (doc: Document) => EditResult): ApplyResult => {
+    const before = xmlRef.current;
+    const doc = parseDoc(before);
+    let result: EditResult;
+    try {
+      result = fn(doc);
+    } catch (e) {
+      if (e instanceof EditError) return { ok: false, code: e.code };
+      console.error(e);
+      return { ok: false, code: 'error' };
+    }
+    const parsed = parseMusicXml(serialize(doc));
+    xmlRef.current = parsed.renderXml;
+    setXml(parsed.renderXml);
+    setModel((m) => (m ? { ...m, score: { ...parsed.score, title } } : m));
+    setHistory((h) => ({ past: [...h.past.slice(-HISTORY_LIMIT + 1), before], future: [] }));
+    const count = parsed.score.measures.length;
+    setProof((p) => ({
+      checked: p.checked.filter((m) => m < count),
+      flagged: [...new Set([...p.flagged, ...result.touched.filter((m) => p.checked.includes(m))])].filter((m) => m < count),
+    }));
+    setDirty(true);
+    setXmlDirty(true);
+    return { ok: true, result };
+  };
+
+  const restore = (to: string, from: string, dir: 'undo' | 'redo') => {
+    const parsed = parseMusicXml(to);
+    xmlRef.current = parsed.renderXml;
+    setXml(parsed.renderXml);
+    setModel((m) => (m ? { ...m, score: { ...parsed.score, title } } : m));
+    setHistory((h) => (dir === 'undo' ? { past: h.past.slice(0, -1), future: [from, ...h.future] } : { past: [...h.past, from], future: h.future.slice(1) }));
+    setDirty(true);
+    setXmlDirty(true);
+  };
+  const undo = () => history.past.length && restore(history.past[history.past.length - 1], xmlRef.current, 'undo');
+  const redo = () => history.future.length && restore(history.future[0], xmlRef.current, 'redo');
+
+  const toggleProof = (m: number) => {
+    setProof((p) =>
+      p.checked.includes(m) ? { checked: p.checked.filter((x) => x !== m), flagged: p.flagged.filter((x) => x !== m) } : { checked: [...p.checked, m].sort((a, b) => a - b), flagged: p.flagged },
+    );
+    setDirty(true);
+  };
+
+  const pdfProps = {
+    data: pdfData,
+    busy: pdfBusy,
+    onUpload: (f: File) => {
+      setPdfBusy(true);
+      uploadPdf(id, f)
+        .then(() => f.arrayBuffer())
+        .then(setPdfData)
+        .catch((e) => setError(String(e)))
+        .finally(() => setPdfBusy(false));
+    },
+    onRemove: () => {
+      if (!row.pdf_path && !pdfData) return;
+      getScore(id)
+        .then((r) => (r.pdf_path ? removePdf(id, r.pdf_path) : undefined))
+        .then(() => setPdfData(null))
+        .catch((e) => setError(String(e)));
+    },
   };
 
   const pending = hasUnpublishedChanges(row) || dirty;
@@ -180,7 +275,7 @@ export function EditorPage() {
           </details>
         )}
         <nav className="tabs" role="tablist">
-          {(['voices', 'key', 'preview'] as Tab[]).map((k) => (
+          {(['edit', 'voices', 'key', 'preview'] as Tab[]).map((k) => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'selected' : ''} onClick={() => setTab(k)}>
               {t(`editor.tab.${k}`)}
             </button>
@@ -189,6 +284,21 @@ export function EditorPage() {
       </header>
 
       <main className="editor-main">
+        {tab === 'edit' && (
+          <NoteEditor
+            xml={xml}
+            score={model.score}
+            tempo={model.settings.tempo}
+            apply={apply}
+            undo={undo}
+            redo={redo}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            proof={proof}
+            onToggleProof={toggleProof}
+            pdf={pdfProps}
+          />
+        )}
         {tab === 'voices' && previewXml && <VoiceAssignment model={model} xml={previewXml} onChange={onSettings} />}
         {tab === 'key' && <KeyTempo model={model} onChange={onSettings} />}
         {tab === 'preview' && <Player key={id} model={{ ...model, score: { ...model.score, title } }} xml={xml} storageKey={`solomon.prefs.draft.${id}`} />}
