@@ -32,3 +32,25 @@ describe.skipIf(!hasFixture)('fixture playback', () => {
     expect(upper).toBeLessThan(both);
   });
 });
+
+describe('chord symbols in playback', () => {
+  const xml = `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
+<harmony><root><root-step>G</root-step></root><kind>dominant</kind></harmony>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note></measure>
+<measure number="2"><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>`;
+  it('adds a Chords channel only when there is no accompaniment, and plays block chords', async () => {
+    const { parseMusicXml } = await import('../import/parseMusicXml');
+    const { score } = parseMusicXml(xml);
+    const rs = resolveScore(score, defaultSettings(score));
+    expect(rs.voices.map((v) => v.label)).toEqual(['Melody', 'Chords']);
+    const tl = buildTimeline(rs, playOrder(score.measures));
+    const chords = tl.notes.filter((n) => n.voiceId === 'chords');
+    const q = score.ticksPerQuarter;
+    expect(chords.filter((n) => n.start === 0).map((n) => n.midi)).toEqual([36, 60, 64, 67]); // C
+    expect(chords.filter((n) => n.start === 2 * q)).toHaveLength(5); // G7, 2 beats
+    expect(chords.filter((n) => n.start === 4 * q && n.duration === 4 * q)).toHaveLength(5); // G7 carried into m2
+  });
+});

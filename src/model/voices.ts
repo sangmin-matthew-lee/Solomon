@@ -1,6 +1,8 @@
 import type { NoteEvent, Part, ResolvedScore, Score, ScoreSettings, Voice } from './types';
 
 export const PIANO_VOICE_ID = 'piano';
+/** Block chords played from chord symbols, only for scores without a written accompaniment. */
+export const CHORDS_VOICE_ID = 'chords';
 
 const LABEL_COLORS: Record<string, string> = {
   S: '#d1435b',
@@ -8,6 +10,7 @@ const LABEL_COLORS: Record<string, string> = {
   T: '#2f9e5b',
   B: '#2f6fd1',
   Piano: '#7a7a7a',
+  Chords: '#7a7a7a',
 };
 const EXTRA_COLORS = ['#8e44ad', '#16a085', '#b5651d', '#c0392b', '#2c3e50'];
 
@@ -114,6 +117,8 @@ export function resolveScore(score: Score, settings: ScoreSettings): ResolvedSco
   }
   if (hasPiano) {
     voices.push({ id: PIANO_VOICE_ID, label: 'Piano', kind: 'piano', partId: null, staff: null, position: 'single', color: '' });
+  } else if ((score.harmonies ?? []).length > 0) {
+    voices.push({ id: CHORDS_VOICE_ID, label: 'Chords', kind: 'piano', partId: null, staff: null, position: 'single', color: '' });
   }
 
   labelByRange(voices, score.notes, assignment);

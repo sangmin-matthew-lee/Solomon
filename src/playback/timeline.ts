@@ -1,4 +1,6 @@
-import type { NoteEvent, ResolvedScore } from '../model/types';
+import type { HarmonyEvent, NoteEvent, ResolvedScore } from '../model/types';
+import { CHORDS_VOICE_ID } from '../model/voices';
+import { chordMidis } from '../edit/harmony';
 
 export type DivisiMode = 'both' | 'upper' | 'lower';
 
@@ -68,9 +70,25 @@ export function buildTimeline(rs: ResolvedScore, order: number[], divisi: Record
   const notes: PlayNote[] = [];
   const posStart: number[] = [];
   let t = 0;
+  const chordVoice = rs.voices.some((v) => v.id === CHORDS_VOICE_ID);
+  const harmByMeasure: HarmonyEvent[][] = score.measures.map(() => []);
+  for (const h of score.harmonies ?? []) harmByMeasure[h.measure]?.push(h);
+  let carried: HarmonyEvent | null = null;
   order.forEach((mi, pos) => {
     posStart.push(t);
     const m = score.measures[mi];
+    if (chordVoice) {
+      // each chord sounds until the next symbol or the barline; a chord carries over into
+      // following measures that have no symbol at their start
+      const hs = harmByMeasure[mi];
+      const starts: { h: HarmonyEvent; at: number }[] = hs.map((h) => ({ h, at: h.onset - m.startTick }));
+      if (carried && (!starts.length || starts[0].at > 0)) starts.unshift({ h: carried, at: 0 });
+      starts.forEach(({ h, at }, i) => {
+        const end = starts[i + 1]?.at ?? m.length;
+        for (const midi of chordMidis(h)) notes.push({ ids: [h.id], voiceId: CHORDS_VOICE_ID, midi, start: t + at, duration: end - at });
+      });
+      if (hs.length) carried = hs[hs.length - 1];
+    }
     for (const n of byMeasure[mi]) {
       const p = prev.get(n.id);
       // a tie continuation is already covered when its predecessor played just before
