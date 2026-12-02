@@ -7,7 +7,13 @@ import { playOrder } from '../playback/form';
 import type { DivisiMode } from '../playback/timeline';
 import { prepareRenderXml } from '../render/prepare';
 import { semitoneShift } from '../render/transposeXml';
+import { keyName } from '../model/pitch';
+import { personalTranspose } from '../model/personalKey';
 import { ScoreView, type MeasureRange } from './ScoreView';
+import { PrintScore } from './PrintScore';
+
+const KEYS = Array.from({ length: 15 }, (_, i) => i - 7);
+
 
 interface Prefs {
   mixer: Record<string, MixerChannel>;
@@ -15,10 +21,14 @@ interface Prefs {
   tempoPct: number;
   loop: MeasureRange | null;
   myPart: string | null;
+  metronome: boolean;
+  countIn: boolean;
+  /** "listen in another key": target opening key in fifths, null = leader's key */
+  myKey: number | null;
 }
 
 const PRESET_LOW = 0.3;
-const DEFAULT_PREFS: Prefs = { mixer: {}, divisi: {}, tempoPct: 100, loop: null, myPart: null };
+const DEFAULT_PREFS: Prefs = { mixer: {}, divisi: {}, tempoPct: 100, loop: null, myPart: null, metronome: false, countIn: false, myKey: null };
 
 function loadPrefs(key: string): Prefs {
   try {
@@ -42,10 +52,11 @@ export function Player({ model, xml, storageKey, header }: Props) {
   const { score, settings } = model;
   const rs = useMemo(() => resolveScore(score, settings), [score, settings]);
   const order = useMemo(() => playOrder(score.measures), [score]);
-  const renderXml = useMemo(() => prepareRenderXml(xml, score, settings), [xml, score, settings]);
-
   // callers remount the player (key) when the song changes, so prefs load once
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(storageKey));
+  const transpose = useMemo(() => personalTranspose(score.originalKeyFifths, settings.transpose, prefs.myKey), [score.originalKeyFifths, settings.transpose, prefs.myKey]);
+  const renderXml = useMemo(() => prepareRenderXml(xml, score, { tempo: settings.tempo, transpose }), [xml, score, settings.tempo, transpose]);
+  const [printing, setPrinting] = useState(false);
   useEffect(() => localStorage.setItem(storageKey, JSON.stringify(prefs)), [storageKey, prefs]);
   const update = (p: Partial<Prefs>) => setPrefs((old) => ({ ...old, ...p }));
 
@@ -57,9 +68,11 @@ export function Player({ model, xml, storageKey, header }: Props) {
 
   const bpm = (settings.tempo * prefs.tempoPct) / 100;
   useEffect(() => {
-    engine.setSemitones(semitoneShift(score.originalKeyFifths, settings.transpose));
+    engine.setSemitones(semitoneShift(score.originalKeyFifths, transpose));
     engine.setScore(rs, order);
-  }, [engine, rs, order, score.originalKeyFifths, settings.transpose]);
+  }, [engine, rs, order, score.originalKeyFifths, transpose]);
+  useEffect(() => engine.setMetronome(prefs.metronome), [engine, prefs.metronome]);
+  useEffect(() => engine.setCountIn(prefs.countIn), [engine, prefs.countIn]);
   useEffect(() => engine.setMixer(prefs.mixer), [engine, prefs.mixer, rs]);
   useEffect(() => engine.setDivisi(prefs.divisi), [engine, prefs.divisi, rs]);
   useEffect(() => engine.setTempo(bpm), [engine, bpm]);
@@ -161,6 +174,29 @@ export function Player({ model, xml, storageKey, header }: Props) {
           </span>
         </div>
 
+        <div className="extras">
+          <label className="inline">
+            <input type="checkbox" checked={prefs.metronome} onChange={(e) => update({ metronome: e.target.checked })} /> {t('player.metronome')}
+          </label>
+          <label className="inline">
+            <input type="checkbox" checked={prefs.countIn} onChange={(e) => update({ countIn: e.target.checked })} /> {t('player.countIn')}
+          </label>
+          <label className="inline">
+            {t('player.myKey')}
+            <select value={prefs.myKey ?? ''} onChange={(e) => update({ myKey: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">
+                {t('player.myKey.off')} ({keyName(settings.transpose?.targetFifths ?? score.originalKeyFifths)})
+              </option>
+              {KEYS.map((f) => (
+                <option key={f} value={f}>
+                  {keyName(f)} / {keyName(f, 'minor')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => setPrinting(true)}>🖨 {t('print.button')}</button>
+        </div>
+
         <div className="presets" role="group" aria-label={t('player.myPart')}>
           <span className="muted">{t('player.myPart')}</span>
           {presets.map((l) => (
@@ -235,6 +271,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
         )}
       </div>
 
+      {printing && <PrintScore xml={renderXml} title={score.title} onDone={() => setPrinting(false)} />}
       <ScoreView
         xml={renderXml}
         activeIds={state.activeIds}

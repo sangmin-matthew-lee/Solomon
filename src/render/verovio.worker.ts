@@ -8,16 +8,29 @@ export interface RenderRequest {
   /** available width in CSS pixels */
   width: number;
   scale: number;
+  /** 'pages': A4 pages for printing instead of one tall page */
+  mode?: 'scroll' | 'pages';
 }
-export type RenderResponse = { id: number; svg: string } | { id: number; error: string };
+export type RenderResponse = { id: number; svg: string } | { id: number; pages: string[] } | { id: number; error: string };
 
 const ready = createVerovioModule().then((m) => new VerovioToolkit(m));
 let lastXml = '';
 
 self.onmessage = async (e: MessageEvent<RenderRequest>) => {
-  const { id, xml, width, scale } = e.data;
+  const { id, xml, width, scale, mode } = e.data;
   try {
     const tk = await ready;
+    if (mode === 'pages') {
+      // A4 portrait in Verovio units (tenths of a millimetre)
+      tk.setOptions({ pageWidth: 2100, pageHeight: 2970, adjustPageHeight: false, breaks: 'auto', scale, footer: 'none', header: 'auto', svgViewBox: true, pageMarginTop: 80, pageMarginBottom: 80, pageMarginLeft: 80, pageMarginRight: 80 });
+      tk.loadData(xml);
+      lastXml = '';
+      const pages: string[] = [];
+      for (let p = 1; p <= tk.getPageCount(); p++) pages.push(tk.renderToSVG(p));
+      const msg: RenderResponse = { id, pages };
+      self.postMessage(msg);
+      return;
+    }
     tk.setOptions({
       // one tall page = continuous vertical scroll; systems reflow to the screen width
       pageWidth: Math.max(500, Math.round((width * 100) / scale)),

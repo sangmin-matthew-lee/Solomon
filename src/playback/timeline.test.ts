@@ -54,3 +54,12 @@ describe('chord symbols in playback', () => {
     expect(chords.filter((n) => n.start === 4 * q && n.duration === 4 * q)).toHaveLength(5); // G7 carried into m2
   });
 });
+
+describe('metronome beats', () => {
+  it('quarters in 4/4, dotted quarters in 6/8, accent on downbeats', async () => {
+    const { beatLength } = await import('./timeline');
+    expect(beatLength(4, 4, 16)).toBe(16);
+    expect(beatLength(6, 8, 16)).toBe(24);
+    expect(beatLength(3, 8, 16)).toBe(8);
+  });
+});

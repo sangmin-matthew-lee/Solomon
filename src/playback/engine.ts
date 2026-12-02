@@ -1,7 +1,7 @@
 import type { ResolvedScore } from '../model/types';
 import { loopSlice } from './form';
 import { createVoiceInstrument, VELOCITY, type VoiceInstrument } from './piano';
-import { buildTimeline, posAt, type DivisiMode, type PlayNote, type Timeline } from './timeline';
+import { beatLength, buildTimeline, posAt, type Beat, type DivisiMode, type PlayNote, type Timeline } from './timeline';
 
 export interface MixerChannel {
   volume: number; // 0..1
@@ -52,6 +52,10 @@ export class PlaybackEngine {
   private pausedTick = 0;
   private listeners = new Set<(s: EngineState) => void>();
   private loading = false;
+  private metronome = false;
+  private countIn = false;
+  private nextBeat = 0; // index into tl.beats
+  private clickGain: GainNode | null = null;
 
   subscribe(fn: (s: EngineState) => void) {
     this.listeners.add(fn);
@@ -96,6 +100,17 @@ export class PlaybackEngine {
     }
   }
 
+  setMetronome(on: boolean) {
+    if (on === this.metronome) return;
+    this.metronome = on;
+    if (this.playing && this.tl) this.nextBeat = firstFrom(this.tl.beats, this.currentTick());
+  }
+
+  /** One measure of clicks before playback starts (only when pressing Play). */
+  setCountIn(on: boolean) {
+    this.countIn = on;
+  }
+
   get isPlaying() {
     return this.playing;
   }
@@ -110,7 +125,7 @@ export class PlaybackEngine {
     if (r && (tick < r.start || tick >= r.end)) tick = r.start;
     if (tick >= this.tl.total) tick = 0;
     this.playing = true;
-    this.restartAt(tick);
+    this.restartAt(tick, this.countIn);
     this.timer = setInterval(() => this.schedule(), TICK_MS);
     const frame = () => {
       this.emit();
@@ -238,12 +253,23 @@ export class PlaybackEngine {
     this.silence();
   }
 
-  private restartAt(tick: number) {
+  private restartAt(tick: number, countIn = false) {
     if (!this.ctx || !this.tl) return;
     this.silence();
     this.prevSegment = null;
     this.segment = { tick, time: this.ctx.currentTime + 0.05 };
+    if (countIn) {
+      // a full measure of the meter at the start position, then the music
+      const m = this.rs!.score.measures[this.order[posAt(this.tl, tick)]];
+      const tps = this.ticksPerSecond();
+      const len = beatLength(m.beats, m.beatType, this.rs!.score.ticksPerQuarter);
+      const full = (this.rs!.score.ticksPerQuarter * 4 * m.beats) / m.beatType;
+      const n = Math.max(1, Math.round(full / len));
+      for (let i = 0; i < n; i++) this.click(this.segment.time + (i * len) / tps, i === 0);
+      this.segment.time += (n * len) / tps;
+    }
     this.nextIndex = firstNoteFrom(this.tl.notes, tick);
+    this.nextBeat = firstFrom(this.tl.beats, tick);
     // notes already sounding at `tick` (started before it) restart from here
     for (const n of this.tl.notes) {
       if (n.start < tick && n.start + n.duration > tick) this.startNote(n, tick, n.start + n.duration);
@@ -265,6 +291,14 @@ export class PlaybackEngine {
       this.startNote(n, n.start, Math.min(n.start + n.duration, end));
     }
 
+    if (this.metronome) {
+      const beats = this.tl.beats;
+      while (this.nextBeat < beats.length && beats[this.nextBeat].tick < Math.min(horizon, end)) {
+        const b = beats[this.nextBeat++];
+        this.click(this.segment.time + (b.tick - this.segment.tick) / tps, b.accent);
+      }
+    }
+
     if (horizon >= end) {
       const endTime = this.segment.time + (end - this.segment.tick) / tps;
       if (r) {
@@ -272,6 +306,7 @@ export class PlaybackEngine {
         this.prevSegment = this.segment;
         this.segment = { tick: r.start, time: endTime };
         this.nextIndex = firstNoteFrom(notes, r.start);
+        this.nextBeat = firstFrom(this.tl.beats, r.start);
       } else if (this.ctx.currentTime >= endTime) {
         this.stop();
       }
@@ -289,6 +324,36 @@ export class PlaybackEngine {
     const duration = Math.max(0.05, (to - from) / tps);
     const handle = inst.start({ note: n.midi + this.semitones, velocity: VELOCITY, time, duration });
     this.handles.push({ stop: handle, endTime: time + duration });
+  }
+
+  /** Short synthesized click; accented beats are higher and louder. */
+  private click(time: number, accent: boolean) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.clickGain) {
+      this.clickGain = ctx.createGain();
+      this.clickGain.gain.value = 0.6;
+      this.clickGain.connect(ctx.destination);
+    }
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.frequency.value = accent ? 1760 : 1320;
+    env.gain.setValueAtTime(0, time);
+    env.gain.linearRampToValueAtTime(accent ? 1 : 0.6, time + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+    osc.connect(env).connect(this.clickGain);
+    osc.start(time);
+    osc.stop(time + 0.07);
+    this.handles.push({
+      stop: (t?: number) => {
+        try {
+          osc.stop(t);
+        } catch {
+          // already stopped
+        }
+      },
+      endTime: time + 0.07,
+    });
   }
 
   /** Semitone shift applied at play time (the leader's transpose). */
@@ -315,6 +380,17 @@ export class PlaybackEngine {
     const s: EngineState = { playing: this.playing, loading: this.loading, pos, measure: this.order[pos] ?? 0, activeIds: active };
     for (const l of this.listeners) l(s);
   }
+}
+
+function firstFrom(beats: Beat[], tick: number) {
+  let lo = 0;
+  let hi = beats.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (beats[mid].tick < tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 function firstNoteFrom(notes: PlayNote[], tick: number) {

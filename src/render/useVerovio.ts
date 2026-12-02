@@ -19,8 +19,18 @@ function getWorker() {
 export function renderScore(xml: string, width: number, scale: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, (r) => ('svg' in r ? resolve(r.svg) : reject(new Error(r.error))));
+    pending.set(id, (r) => ('svg' in r ? resolve(r.svg) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
     const req: RenderRequest = { id, xml, width, scale };
+    getWorker().postMessage(req);
+  });
+}
+
+/** A4 pages for printing / PDF. */
+export function renderPages(xml: string, scale = 45): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, (r) => ('pages' in r ? resolve(r.pages) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
+    const req: RenderRequest = { id, xml, width: 0, scale, mode: 'pages' };
     getWorker().postMessage(req);
   });
 }

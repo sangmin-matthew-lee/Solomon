@@ -14,8 +14,16 @@ export interface PlayNote {
   duration: number;
 }
 
+export interface Beat {
+  tick: number;
+  /** first beat of a measure */
+  accent: boolean;
+}
+
 export interface Timeline {
   notes: PlayNote[]; // sorted by start
+  /** metronome beats along the unrolled timeline */
+  beats: Beat[];
   /** unrolled start tick of each play-order position */
   posStart: number[];
   total: number;
@@ -116,7 +124,21 @@ export function buildTimeline(rs: ResolvedScore, order: number[], divisi: Record
     t += m.length;
   });
   notes.sort((a, b) => a.start - b.start);
-  return { notes, posStart, total: t, order };
+  const beats: Beat[] = [];
+  order.forEach((mi, pos) => {
+    const m = score.measures[mi];
+    const len = beatLength(m.beats, m.beatType, score.ticksPerQuarter);
+    // pickups and short measures: count beats back from the barline so the downbeat lines up
+    const offset = m.length % len;
+    for (let at = offset; at < m.length; at += len) beats.push({ tick: posStart[pos] + at, accent: at === 0 });
+  });
+  return { notes, beats, posStart, total: t, order };
+}
+
+/** Ticks per metronome beat: compound meters (6/8, 9/8, 12/8) click on dotted quarters. */
+export function beatLength(beats: number, beatType: number, tpq: number): number {
+  const unit = (tpq * 4) / beatType;
+  return beatType >= 8 && beats % 3 === 0 && beats > 3 ? unit * 3 : unit;
 }
 
 /** Play-order position at an unrolled tick. */

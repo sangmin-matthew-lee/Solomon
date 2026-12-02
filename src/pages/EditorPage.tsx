@@ -18,6 +18,11 @@ import {
 import { parseMusicXml } from '../import/parseMusicXml';
 import { EditError, parseDoc, serialize, type EditResult } from '../edit/ops';
 import { NoteEditor, type ApplyResult } from '../components/NoteEditor';
+import { PrintScore } from '../components/PrintScore';
+import { download } from '../export/download';
+import { exportMidi } from '../export/midi';
+import { resolveScore } from '../model/voices';
+import { semitoneShift } from '../render/transposeXml';
 import { readScoreFile } from '../import/readScoreFile';
 import { defaultSettings } from '../model/voices';
 import type { ScoreSettings } from '../model/types';
@@ -52,6 +57,7 @@ export function EditorPage() {
   const [history, setHistory] = useState<{ past: string[]; future: string[] }>({ past: [], future: [] });
   const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [printing, setPrinting] = useState(false);
   // newest xml for apply() calls made before React re-renders (e.g. two keys in a row)
   const xmlRef = useRef('');
   xmlRef.current = xml;
@@ -214,6 +220,15 @@ export function EditorPage() {
     },
   };
 
+  // exports use the current key and tempo (leader settings)
+  const exportAs = (kind: 'musicxml' | 'midi' | 'pdf') => {
+    const name = title || 'score';
+    if (kind === 'pdf') return setPrinting(true);
+    if (kind === 'musicxml') return download(`${name}.musicxml`, previewXml ?? xml, 'application/vnd.recordare.musicxml+xml');
+    const rs = resolveScore({ ...model.score, title: name }, model.settings);
+    download(`${name}.mid`, exportMidi(rs, model.settings.tempo, semitoneShift(model.score.originalKeyFifths, model.settings.transpose)) as BlobPart, 'audio/midi');
+  };
+
   const pending = hasUnpublishedChanges(row) || dirty;
   const warnings = model.score.warnings;
 
@@ -259,6 +274,15 @@ export function EditorPage() {
             {t('editor.replaceFile')}
             <input type="file" hidden accept=".xml,.musicxml,.mxl,.mscz,.mscx,.nwc,.nwctxt" onChange={(e) => replaceFile(e.target.files?.[0])} />
           </label>
+          <label className="inline" title={t('export.hint')}>
+            {t('export.title')}
+            <select value="" onChange={(e) => e.target.value && exportAs(e.target.value as 'musicxml' | 'midi' | 'pdf')}>
+              <option value="">…</option>
+              <option value="musicxml">{t('export.musicxml')}</option>
+              <option value="midi">{t('export.midi')}</option>
+              <option value="pdf">{t('export.pdf')}</option>
+            </select>
+          </label>
           <button className="danger" onClick={remove} disabled={busy}>
             {t('editor.delete')}
           </button>
@@ -283,6 +307,7 @@ export function EditorPage() {
         </nav>
       </header>
 
+      {printing && previewXml && <PrintScore xml={previewXml} title={title} onDone={() => setPrinting(false)} />}
       <main className="editor-main">
         {tab === 'edit' && (
           <NoteEditor

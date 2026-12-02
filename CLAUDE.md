@@ -1,6 +1,6 @@
 # Solomon
 
-Praise-team practice and score app. Spec: `PLAN.md`. Phase 1 (player + core leader tools) is implemented.
+Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemented; hosted deploy is held until the user says so.
 
 ## Commands
 - `npm run dev`: Vite dev server (needs `.env.local`, see `.env.example`)
@@ -17,6 +17,9 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phase 1 (player + core lead
 - `src/render/transposeXml.ts`: transposition is done on the MusicXML DOM (not Verovio's `transpose`) so later key areas can be re-spelled; accidentals are recomputed.
 - `src/playback/`: `form.ts` unrolls repeats/voltas/D.C./D.S.; `timeline.ts` builds note events from the model (never Verovio MIDI); `engine.ts` schedules into one smplr Sampler + GainNode per voice sharing one set of piano buffers (`piano.ts`, public-domain Splendid Grand Piano samples from smpldsnds CDN).
 - `src/render/verovio.worker.ts`: Verovio WASM in a worker, one tall page (continuous scroll).
+- `src/edit/`: DOM edits on the draft MusicXML (`ops.ts` notes/durations as per-voice event streams, `lyrics.ts`, `harmony.ts`, `newSong.ts`); the model is re-parsed after each edit, undo = stack of XML strings.
+- `src/import/nwc/`: `.nwc`/`.nwctxt` → NWCTXT (`nwcFile.ts`, UTF-8 then EUC-KR) → MusicXML (`nwc2musicxml.ts`, MIT port). Regression tests use `fixtures/nwc2musicxml/` (MIT, committed).
+- `src/export/`: MIDI (one track per voice, repeats unrolled), downloads; PDF = `components/PrintScore.tsx` (Verovio A4 pages + browser print dialog).
 - Data: Supabase. `scores` holds `draft`/`draft_xml` and `published`/`published_xml`; team members read only via the `get_shared_score` / `get_team` RPCs.
 
 ## Decisions (agreed with the user)
@@ -30,6 +33,15 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phase 1 (player + core lead
 - Loop: mouse drag on desktop, tap-start/tap-end on touch; loops cover every repeat pass inside the range.
 - Transpose is a stored setting: target opening key (spelling chosen by key), nearest direction by default with up/down override; later key areas re-spelled to the simplest key.
 - Re-import keeps title, tempo, transpose and link; per-note assignments reset.
+
+## Phase 2 decisions (agreed with the user)
+- Note delete → rest; duration change overwrites following notes inside the measure, refused past the barline; MuseScore number keys; select mode + input mode.
+- Editing always in the original key. Lyric copy in order, skipping tie continuations, warns on mismatch; any verse. Original PDF is leader-only.
+- Proof checklist: a checked measure edited later stays checked but is flagged.
+- New song: SATB = four staves; or melody + chords. Chord symbols play as block chords ("Chords" channel) only when there is no accompaniment.
+- Exports use the current key/tempo; MIDI one track per voice; PDF via print dialog.
+- Player: metronome toggle; count-in (one measure) only on Play; "listen in another key" changes sound and notation, saved per device; explicit Save draft kept.
+- Older binary .nwc (< 2.75) → message asking to re-save in NWC 2.75.
 
 ## Rules
 - The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`).
