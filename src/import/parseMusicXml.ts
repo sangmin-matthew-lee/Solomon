@@ -1,4 +1,4 @@
-import type { Measure, NoteEvent, Part, Pitch, Score, Warning } from '../model/types';
+import type { HarmonyEvent, Measure, NoteEvent, Part, Pitch, Score, Warning } from '../model/types';
 import { pitchToMidi } from '../model/pitch';
 
 export interface ParseResult {
@@ -74,9 +74,23 @@ export function parseMusicXml(xml: string): ParseResult {
   }
 
   // --- inject ids ------------------------------------------------------------
+  // Ids we assigned earlier are kept, so edits don't disturb voice overrides keyed by note id.
   partEls.forEach((p, pi) => {
-    let k = 0;
-    for (const n of Array.from(p.getElementsByTagName('note'))) n.setAttribute('id', `n${pi}_${k++}`);
+    for (const [tag, prefix] of [['note', 'n'], ['harmony', 'h']] as const) {
+      const els = Array.from(p.getElementsByTagName(tag));
+      const own = new RegExp(`^${prefix}${pi}_(\\d+)$`);
+      const seen = new Set<string>();
+      let next = 0;
+      for (const el of els) {
+        const m = own.exec(el.getAttribute('id') ?? '');
+        if (m) next = Math.max(next, Number(m[1]) + 1);
+      }
+      for (const el of els) {
+        const id = el.getAttribute('id') ?? '';
+        if (own.test(id) && !seen.has(id)) seen.add(id);
+        else el.setAttribute('id', `${prefix}${pi}_${next++}`);
+      }
+    }
   });
 
   // --- walk parts ------------------------------------------------------------
@@ -84,6 +98,7 @@ export function parseMusicXml(xml: string): ParseResult {
   let firstTempo: number | undefined;
   let metronomeTempo: number | undefined;
   let hasChordSymbols = false;
+  const harmonies: HarmonyEvent[] = [];
 
   partEls.forEach((partEl) => {
     const partId = partEl.getAttribute('id') ?? `P${rawParts.length + 1}`;
@@ -193,9 +208,26 @@ export function parseMusicXml(xml: string): ParseResult {
           case 'sound':
             handleSound(el);
             break;
-          case 'harmony':
+          case 'harmony': {
             hasChordSymbols = true;
+            closeGroup();
+            const root = kid(el, 'root');
+            const bass = kid(el, 'bass');
+            const kindEl = kid(el, 'kind');
+            if (root) {
+              harmonies.push({
+                id: el.getAttribute('id')!,
+                partId,
+                measure: measures.length,
+                onset: cursor, // local for now; made absolute below
+                root: { step: text(root, 'root-step') as Pitch['step'], alter: num(root, 'root-alter') ?? 0 },
+                bass: bass ? { step: text(bass, 'bass-step') as Pitch['step'], alter: num(bass, 'bass-alter') ?? 0 } : null,
+                kind: kindEl?.textContent?.trim() || 'major',
+                text: kindEl?.getAttribute('text') ?? '',
+              });
+            }
             break;
+          }
           case 'barline': {
             const rep = kid(el, 'repeat');
             if (rep?.getAttribute('direction') === 'forward') rm.flags.repeatStart = true;
@@ -391,6 +423,10 @@ export function parseMusicXml(xml: string): ParseResult {
     });
   }
   notes.sort((a, b) => a.onset - b.onset || b.midi - a.midi);
+  const keptHarmonies = harmonies
+    .filter((h) => measures[h.measure])
+    .map((h) => ({ ...h, onset: measures[h.measure].startTick + h.onset }))
+    .sort((a, b) => a.onset - b.onset);
 
   // --- tempo -----------------------------------------------------------------------
   const allTempos: { measure: number; tempo: number }[] = [];
@@ -421,6 +457,7 @@ export function parseMusicXml(xml: string): ParseResult {
     warnings,
     originalKeyFifths: measures[0]?.keyFifths ?? 0,
     hasChordSymbols,
+    harmonies: keptHarmonies,
   };
 
   return { score, renderXml: new XMLSerializer().serializeToString(doc) };

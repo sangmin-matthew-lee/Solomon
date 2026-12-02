@@ -86,6 +86,19 @@ export interface Score {
   warnings: Warning[];
   originalKeyFifths: number;
   hasChordSymbols: boolean;
+  harmonies: HarmonyEvent[];
+}
+
+/** A chord symbol (<harmony>) at an absolute tick. */
+export interface HarmonyEvent {
+  id: string;
+  partId: string;
+  measure: number;
+  onset: number;
+  root: { step: Pitch['step']; alter: number };
+  bass: { step: Pitch['step']; alter: number } | null;
+  kind: string; // MusicXML kind value, e.g. "major", "minor-seventh"
+  text: string; // display text of the kind, e.g. "m7"
 }
 
 export interface TransposeSetting {
