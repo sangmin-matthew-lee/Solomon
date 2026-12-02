@@ -39,6 +39,19 @@ test('leader uploads, transposes, publishes; member plays the shared link', asyn
 
   // anonymous member
   const member = await (await browser.newContext()).newPage();
+  // tap everything the app sends to the speakers so we can check it is not silent
+  await member.addInitScript(() => {
+    const orig = AudioNode.prototype.connect as (...a: unknown[]) => unknown;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      const target = args[0];
+      if (target instanceof AudioDestinationNode) {
+        const w = window as unknown as { __tap?: AnalyserNode };
+        w.__tap ??= this.context.createAnalyser();
+        orig.call(this, w.__tap);
+      }
+      return orig.apply(this, args);
+    } as typeof AudioNode.prototype.connect;
+  });
   member.on('pageerror', (e) => errors.push(e.message));
   await member.goto(shareUrl);
   await expect(member.getByRole('heading', { name: /그 사랑 내 생명/ })).toBeVisible();
@@ -56,6 +69,19 @@ test('leader uploads, transposes, publishes; member plays the shared link', asyn
   // play: sound loads from CDN, cursor moves
   await member.getByRole('button', { name: /재생|Play/ }).click();
   await expect(member.locator('g.note.playing').first()).toBeVisible({ timeout: 30000 });
+  await expect
+    .poll(
+      () =>
+        member.evaluate(() => {
+          const an = (window as unknown as { __tap?: AnalyserNode }).__tap;
+          if (!an) return 0;
+          const d = new Float32Array(an.fftSize);
+          an.getFloatTimeDomainData(d);
+          return Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length);
+        }),
+      { timeout: 10000 },
+    )
+    .toBeGreaterThan(0.005);
   await member.screenshot({ path: 'test-results/member-playing.png' });
   await member.getByRole('button', { name: /일시정지|Pause/ }).click();
 

@@ -1,6 +1,6 @@
 import type { ResolvedScore } from '../model/types';
 import { loopSlice } from './form';
-import { createVoiceInstrument, loadPianoBuffers, type VoiceInstrument } from './piano';
+import { createVoiceInstrument, VELOCITY, type VoiceInstrument } from './piano';
 import { buildTimeline, posAt, type DivisiMode, type PlayNote, type Timeline } from './timeline';
 
 export interface MixerChannel {
@@ -20,7 +20,6 @@ export interface EngineState {
 
 const LOOKAHEAD_S = 0.25;
 const TICK_MS = 25;
-const VELOCITY = 85;
 
 interface Segment {
   tick: number; // unrolled tick where the segment starts
@@ -157,7 +156,7 @@ export class PlaybackEngine {
   private rebuild() {
     if (!this.rs) return;
     this.tl = buildTimeline(this.rs, this.order, this.divisi);
-    if (this.ctx) void this.ensureInstruments();
+    if (this.ctx) this.ensureInstruments().catch((e) => console.error('piano load failed', e));
   }
 
   private ticksPerSecond() {
@@ -182,20 +181,30 @@ export class PlaybackEngine {
     return Math.max(tick, seg.tick);
   }
 
-  private async ensureInstruments() {
+  private loadingPromise: Promise<void> | null = null;
+
+  /** Create a sampler + gain for every voice that lacks one; concurrent calls share one load. */
+  private async ensureInstruments(): Promise<void> {
+    while (this.loadingPromise) await this.loadingPromise;
     if (!this.ctx || !this.rs) return;
     const voices = this.rs.voices.filter((v) => !this.instruments.has(v.id));
     if (!voices.length) return;
+    this.loadingPromise = this.loadVoices(voices.map((v) => v.id)).finally(() => (this.loadingPromise = null));
+    return this.loadingPromise;
+  }
+
+  private async loadVoices(ids: string[]) {
+    if (!this.ctx) return;
+    const voices = ids.map((id) => ({ id }));
     this.loading = true;
     this.emit();
     try {
-      const buffers = await loadPianoBuffers(this.ctx);
       for (const v of voices) {
         if (this.instruments.has(v.id)) continue;
         const g = this.ctx.createGain();
         g.connect(this.ctx.destination);
         this.gains.set(v.id, g);
-        this.instruments.set(v.id, await createVoiceInstrument(this.ctx, g, buffers));
+        this.instruments.set(v.id, await createVoiceInstrument(this.ctx, g));
       }
       this.applyGains();
     } finally {
