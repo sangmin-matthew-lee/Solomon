@@ -643,3 +643,19 @@ body:not(.printing) .print-root:has(.print-status) {
   gap: 0.5rem 1rem;
   align-items: center;
 }
+
+.drift-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.drift-panel .drift-row {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-right: 0.75rem;
+}

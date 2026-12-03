@@ -57,6 +57,14 @@ test('exports, print, metronome/count-in and listening in another key', async ({
   await waitForScore(member);
   await expect.poll(keySig).not.toBe(before);
 
+  // voice sound: choir by default, piano remembered after reload
+  await expect(member.getByRole('button', { name: /^합창$|^Choir$/ })).toHaveAttribute('aria-pressed', 'true');
+  await member.getByRole('button', { name: /^피아노$|^Piano$/ }).click();
+  await member.reload();
+  await waitForScore(member);
+  await expect(member.getByRole('button', { name: /^피아노$|^Piano$/ })).toHaveAttribute('aria-pressed', 'true');
+  await member.getByRole('button', { name: /^합창$|^Choir$/ }).click();
+
   await member.getByLabel(/메트로놈|Metronome/).check();
   await member.getByLabel(/예비박|Count-in/).check();
   await member.getByRole('button', { name: /재생|Play/ }).click();

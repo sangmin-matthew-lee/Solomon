@@ -12,4 +12,4 @@ Praise Team Practice & Score App: a leader uploads a MusicXML score, fixes voice
 - `public/_redirects` sends all paths to `index.html` (client-side routing).
 - Apply migrations to the hosted project with `npx supabase link` + `npx supabase db push`, and set Auth → Site URL to the Pages URL.
 
-Piano: Splendid Grand Piano samples (public domain, AKAI) via smplr. Notation: Verovio (LGPL-3.0).
+Piano: Splendid Grand Piano samples (public domain, AKAI) via smplr. Choir: "Choir Aahs" from the FluidR3_GM soundfont (MIT) via the MIDI.js soundfonts CDN (gleitz). Notation: Verovio (LGPL-3.0).

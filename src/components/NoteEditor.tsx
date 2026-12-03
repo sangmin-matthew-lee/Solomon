@@ -22,7 +22,7 @@ import {
   type EditResult,
 } from '../edit/ops';
 import { advanceQ, cursorNoteId, moveQ, toCursor, toQ, type QCursor } from '../edit/cursor';
-import { fixSyllabic, getLyric, sungNotes, versesIn, writeLyric } from '../edit/lyrics';
+import { fixSyllabic, getLyric, lyricDrift, shiftLyrics, sungNotes, versesIn, writeLyric } from '../edit/lyrics';
 import { chordAt, setChordAt } from '../edit/harmony';
 import { ScoreView, type ScoreApi } from './ScoreView';
 import { PdfPane } from './PdfPane';
@@ -143,6 +143,25 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     }
   };
 
+  // --- lyric alignment -------------------------------------------------------------
+  const shift = (dir: 'later' | 'earlier') => {
+    const id = overlay?.kind === 'lyric' ? overlay.noteId : selected;
+    if (!id) return setMessage({ error: true, text: t('edit.shift.pick') });
+    setOverlay(null);
+    let dropped: string | null = null;
+    const r = run((d) => {
+      const x = shiftLyrics(d, score, id, verse, dir);
+      dropped = x.dropped;
+      return { touched: x.touched, select: id };
+    });
+    if (r && dropped && dir === 'later') setMessage({ error: true, text: t('edit.shift.dropped', { text: dropped }) });
+  };
+  const drift = useMemo(() => lyricDrift(score, verse), [score, verse]);
+  const staffName = (partId: string, staff: number) => {
+    const p = score.parts.find((x) => x.id === partId);
+    return p ? (p.staves > 1 ? `${p.name} ${staff}` : p.name) : partId;
+  };
+
   // --- lyrics / chords overlay ----------------------------------------------------
   const lineFor = (noteId: string) => {
     const n = score.notes.find((x) => x.id === noteId);
@@ -247,6 +266,10 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault();
       return redo();
+    }
+    if (mode === 'lyrics' && e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      return shift(e.key === 'ArrowRight' ? 'later' : 'earlier');
     }
     if (mod || e.altKey) return;
     const upper = e.key.length === 1 ? e.key.toUpperCase() : e.key;
@@ -405,6 +428,12 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
             </select>
             <button onClick={() => (setExtraVerses((x) => x + 1), setVerse(verses[verses.length - 1] + 1))}>{t('edit.addVerse')}</button>
             <button onClick={() => setCopyOpen(true)}>{t('edit.copyLyrics')}</button>
+            <button onClick={() => shift('earlier')} title={t('edit.shift.earlierHint')}>
+              ← {t('edit.shift.earlier')}
+            </button>
+            <button onClick={() => shift('later')} title={t('edit.shift.laterHint')}>
+              {t('edit.shift.later')} →
+            </button>
           </span>
         )}
         <span className="group">
@@ -431,6 +460,26 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
               </button>
             );
           })}
+        </div>
+      )}
+      {showProof && drift.reference && drift.staves.some((x) => x.measures.length) && (
+        <div className="drift-panel" aria-label={t('proof.drift')}>
+          <strong title={t('proof.driftHint', { ref: staffName(drift.reference.partId, drift.reference.staff) })}>
+            {t('proof.drift', { ref: staffName(drift.reference.partId, drift.reference.staff) })}
+          </strong>
+          {drift.staves
+            .filter((x) => x.measures.length)
+            .map((x) => (
+              <span key={`${x.partId}|${x.staff}`} className="drift-row">
+                {staffName(x.partId, x.staff)}:
+                {x.measures.slice(0, 8).map((mi) => (
+                  <button key={mi} onClick={() => apiRef.current?.scrollToId(`m${mi}`)}>
+                    {score.measures[mi]?.label ?? mi + 1}
+                  </button>
+                ))}
+                {x.measures.length > 8 ? ` +${x.measures.length - 8}` : ''}
+              </span>
+            ))}
         </div>
       )}
       <div className="edit-status">

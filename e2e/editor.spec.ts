@@ -41,6 +41,15 @@ test('leader edits notes, lyrics, chords; proofreads against the PDF; saves', as
   await expect(box).toHaveValue(/./); // next note's existing syllable loaded
   await box.press('Escape');
 
+  // shift lyrics one note later from the first note, then undo
+  await page.locator(`[id="${firstId}"]`).click();
+  await page.getByRole('textbox', { name: /가사|Lyrics/ }).press('Escape');
+  await page.getByRole('button', { name: /가사 한 칸 뒤로|Lyrics one note later/ }).click();
+  await expect(page.locator(`[id="${firstId}"] g.syl`)).toHaveCount(0);
+  await expect(page.locator('.score-host g.syl').filter({ hasText: '솔' }).first()).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.locator(`[id="${firstId}"] g.syl`).filter({ hasText: '솔' })).toHaveCount(1);
+
   // chord symbol
   await page.getByRole('button', { name: /^코드$|^Chords$/ }).click();
   await page.locator(`[id="${firstId}"]`).click();

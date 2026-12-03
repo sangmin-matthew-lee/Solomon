@@ -112,7 +112,9 @@ export function copyLyrics(
   targets: CopyTarget[],
   verse: number,
   range: { from: number; to: number } | null,
+  byTiming = false,
 ): { mismatched: string[]; touched: number[] } {
+  if (byTiming) return copyByTiming(doc, score, source, targets, verse, range);
   const inRange = (id: string) => {
     const n = score.notes.find((x) => x.id === id)!;
     return !range || (n.measure >= range.from && n.measure <= range.to);
@@ -154,4 +156,95 @@ export function staves(doc: Document, score: Score): (CopyTarget & { name: strin
     for (let s = 1; s <= part.staves; s++) out.push({ partId: part.id, staff: s, name: part.staves > 1 ? `${part.name} ${s}` : part.name });
   });
   return out;
+}
+
+/**
+ * Copy one verse matching notes by beat position: each target note gets the syllable of the
+ * source note that starts at the same time; target notes with no such source note get none.
+ */
+function copyByTiming(doc: Document, score: Score, source: CopyTarget, targets: CopyTarget[], verse: number, range: { from: number; to: number } | null) {
+  const byId = new Map(score.notes.map((n) => [n.id, n]));
+  const inRange = (id: string) => {
+    const n = byId.get(id)!;
+    return !range || (n.measure >= range.from && n.measure <= range.to);
+  };
+  const at = new Map<number, LyricInfo | null>();
+  for (const id of sungNotes(score, doc, source.partId, source.staff).filter(inRange)) {
+    const info = getLyric(locate(doc, id).note, verse);
+    at.set(byId.get(id)!.onset, info && info.text ? info : null);
+  }
+  const touched = new Set<number>();
+  for (const t of targets) {
+    const dst = sungNotes(score, doc, t.partId, t.staff);
+    for (const id of dst.filter(inRange)) {
+      writeLyric(locate(doc, id).note, verse, at.get(byId.get(id)!.onset) ?? null);
+      touched.add(byId.get(id)!.measure);
+    }
+    fixSyllabic(doc, dst, verse);
+  }
+  return { mismatched: [] as string[], touched: [...touched] };
+}
+
+/**
+ * Move a voice's syllables by one note, from `noteId` to the end of the part:
+ * 'later' leaves `noteId` empty and pushes everything after it one note on;
+ * 'earlier' removes the syllable on `noteId` and pulls the rest back one note.
+ * Returns the syllable that fell off the end (or was removed), if any.
+ */
+export function shiftLyrics(doc: Document, score: Score, noteId: string, verse: number, dir: 'later' | 'earlier'): { touched: number[]; dropped: string | null } {
+  const n = score.notes.find((x) => x.id === noteId);
+  if (!n) return { touched: [], dropped: null };
+  const ids = sungNotes(score, doc, n.partId, n.staff, n.srcVoice);
+  const start = ids.indexOf(noteId);
+  if (start < 0) return { touched: [], dropped: null };
+  const old = ids.map((id) => getLyric(locate(doc, id).note, verse));
+  const measureOf = new Map(score.notes.map((x) => [x.id, x.measure]));
+  const touched = new Set<number>();
+  let dropped: string | null = null;
+  for (let i = start; i < ids.length; i++) {
+    let info: LyricInfo | null;
+    if (dir === 'later') info = i === start ? null : old[i - 1];
+    else info = old[i + 1] ?? null;
+    writeLyric(locate(doc, ids[i]).note, verse, info);
+    touched.add(measureOf.get(ids[i])!);
+  }
+  if (dir === 'later') dropped = old[ids.length - 1]?.text || null;
+  else dropped = old[start]?.text || null;
+  fixSyllabic(doc, ids, verse);
+  return { touched: [...touched], dropped };
+}
+
+export interface LyricDrift {
+  partId: string;
+  staff: number;
+  /** measures where this staff's syllable differs from the reference staff at the same beat */
+  measures: number[];
+}
+
+/**
+ * Hints for lyrics that slid onto the wrong notes: compare each staff's syllables with the
+ * first staff that has lyrics, at beats where both have a syllable.
+ */
+export function lyricDrift(score: Score, verse = 1): { reference: CopyTarget | null; staves: LyricDrift[] } {
+  const groups = new Map<string, Map<number, { text: string; measure: number }>>();
+  for (const n of score.notes) {
+    const text = n.lyrics[verse - 1];
+    if (!n.pitch || !text) continue;
+    const k = `${n.partId}|${n.staff}`;
+    if (!groups.has(k)) groups.set(k, new Map());
+    groups.get(k)!.set(n.onset, { text, measure: n.measure });
+  }
+  const keys = [...groups.keys()];
+  if (keys.length < 2) return { reference: null, staves: [] };
+  const split = (k: string) => ({ partId: k.split('|')[0], staff: Number(k.split('|')[1]) });
+  const ref = groups.get(keys[0])!;
+  const staves = keys.slice(1).map((k) => {
+    const measures = new Set<number>();
+    for (const [onset, x] of groups.get(k)!) {
+      const r = ref.get(onset);
+      if (r && r.text !== x.text) measures.add(x.measure);
+    }
+    return { ...split(k), measures: [...measures].sort((a, b) => a - b) };
+  });
+  return { reference: split(keys[0]), staves };
 }

@@ -1,6 +1,6 @@
 import type { ResolvedScore } from '../model/types';
 import { loopSlice } from './form';
-import { createVoiceInstrument, VELOCITY, type VoiceInstrument } from './piano';
+import { createVoiceInstrument, VELOCITY, type VoiceInstrument, type VoiceSound } from './instruments';
 import { beatLength, buildTimeline, posAt, type Beat, type DivisiMode, type PlayNote, type Timeline } from './timeline';
 
 export interface MixerChannel {
@@ -52,6 +52,9 @@ export class PlaybackEngine {
   private pausedTick = 0;
   private listeners = new Set<(s: EngineState) => void>();
   private loading = false;
+  private vocalSound: VoiceSound = 'choir';
+  /** sound each loaded instrument was made with */
+  private loadedSound = new Map<string, VoiceSound>();
   private metronome = false;
   private countIn = false;
   private nextBeat = 0; // index into tl.beats
@@ -98,6 +101,26 @@ export class PlaybackEngine {
       const r = this.loopRange();
       this.restartAt(r && (tick < r.start || tick >= r.end) ? r.start : tick);
     }
+  }
+
+  /** Choir or piano for the vocal voices (accompaniment and chords stay piano). */
+  setVocalSound(sound: VoiceSound) {
+    if (sound === this.vocalSound) return;
+    this.vocalSound = sound;
+    if (!this.ctx) return;
+    const tick = this.currentTick();
+    const wasPlaying = this.playing;
+    this.ensureInstruments()
+      .then(() => {
+        if (wasPlaying && this.playing) this.restartAt(this.currentTick());
+      })
+      .catch((e) => console.error('voice load failed', e));
+    if (wasPlaying) this.restartAt(tick);
+  }
+
+  private soundFor(voiceId: string): VoiceSound {
+    const v = this.rs?.voices.find((x) => x.id === voiceId);
+    return v?.kind === 'vocal' ? this.vocalSound : 'piano';
   }
 
   setMetronome(on: boolean) {
@@ -163,6 +186,7 @@ export class PlaybackEngine {
     void this.ctx?.close();
     this.ctx = null;
     this.instruments.clear();
+    this.loadedSound.clear();
     this.gains.clear();
   }
 
@@ -202,7 +226,7 @@ export class PlaybackEngine {
   private async ensureInstruments(): Promise<void> {
     while (this.loadingPromise) await this.loadingPromise;
     if (!this.ctx || !this.rs) return;
-    const voices = this.rs.voices.filter((v) => !this.instruments.has(v.id));
+    const voices = this.rs.voices.filter((v) => !this.instruments.has(v.id) || this.loadedSound.get(v.id) !== this.soundFor(v.id));
     if (!voices.length) return;
     this.loadingPromise = this.loadVoices(voices.map((v) => v.id)).finally(() => (this.loadingPromise = null));
     return this.loadingPromise;
@@ -215,11 +239,18 @@ export class PlaybackEngine {
     this.emit();
     try {
       for (const v of voices) {
-        if (this.instruments.has(v.id)) continue;
-        const g = this.ctx.createGain();
-        g.connect(this.ctx.destination);
-        this.gains.set(v.id, g);
-        this.instruments.set(v.id, await createVoiceInstrument(this.ctx, g));
+        const sound = this.soundFor(v.id);
+        if (this.instruments.has(v.id) && this.loadedSound.get(v.id) === sound) continue;
+        let g = this.gains.get(v.id);
+        if (!g) {
+          g = this.ctx.createGain();
+          g.connect(this.ctx.destination);
+          this.gains.set(v.id, g);
+        }
+        const inst = await createVoiceInstrument(this.ctx, g, sound);
+        this.instruments.get(v.id)?.stop();
+        this.instruments.set(v.id, inst);
+        this.loadedSound.set(v.id, sound);
       }
       this.applyGains();
     } finally {

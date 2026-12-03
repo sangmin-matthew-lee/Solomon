@@ -24,6 +24,7 @@ export function LyricCopyDialog({ score, doc, verse: initialVerse, apply, onClos
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [result, setResult] = useState<string | null>(null);
+  const [byTiming, setByTiming] = useState(false);
 
   const measureIndex = (label: string) => score.measures.findIndex((m) => m.label === label.trim());
 
@@ -32,7 +33,7 @@ export function LyricCopyDialog({ score, doc, verse: initialVerse, apply, onClos
     const range = from || to ? { from: from ? Math.max(0, measureIndex(from)) : 0, to: to ? measureIndex(to) : score.measures.length - 1 } : null;
     let mismatched: string[] = [];
     const ok = apply((d) => {
-      const r = copyLyrics(d, score, split(source), targets.map(split), verse, range);
+      const r = copyLyrics(d, score, split(source), targets.map(split), verse, range, byTiming);
       mismatched = r.mismatched;
       return { touched: r.touched };
     });
@@ -76,6 +77,9 @@ export function LyricCopyDialog({ score, doc, verse: initialVerse, apply, onClos
           {t('copy.range')}{' '}
           <input value={from} onChange={(e) => setFrom(e.target.value)} size={4} aria-label="from" /> –{' '}
           <input value={to} onChange={(e) => setTo(e.target.value)} size={4} aria-label="to" />
+        </label>
+        <label className="inline" title={t('copy.byTimingHint')}>
+          <input type="checkbox" checked={byTiming} onChange={(e) => setByTiming(e.target.checked)} /> {t('copy.byTiming')}
         </label>
         {result && <p className={result === t('copy.done') ? '' : 'error'}>{result}</p>}
         <div className="row">

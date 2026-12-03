@@ -25,10 +25,12 @@ interface Prefs {
   countIn: boolean;
   /** "listen in another key": target opening key in fifths, null = leader's key */
   myKey: number | null;
+  /** sound of the S/A/T/B voices */
+  vocalSound: 'choir' | 'piano';
 }
 
 const PRESET_LOW = 0.3;
-const DEFAULT_PREFS: Prefs = { mixer: {}, divisi: {}, tempoPct: 100, loop: null, myPart: null, metronome: false, countIn: false, myKey: null };
+const DEFAULT_PREFS: Prefs = { mixer: {}, divisi: {}, tempoPct: 100, loop: null, myPart: null, metronome: false, countIn: false, myKey: null, vocalSound: 'choir' };
 
 function loadPrefs(key: string): Prefs {
   try {
@@ -71,6 +73,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
     engine.setSemitones(semitoneShift(score.originalKeyFifths, transpose));
     engine.setScore(rs, order);
   }, [engine, rs, order, score.originalKeyFifths, transpose]);
+  useEffect(() => engine.setVocalSound(prefs.vocalSound), [engine, prefs.vocalSound]);
   useEffect(() => engine.setMetronome(prefs.metronome), [engine, prefs.metronome]);
   useEffect(() => engine.setCountIn(prefs.countIn), [engine, prefs.countIn]);
   useEffect(() => engine.setMixer(prefs.mixer), [engine, prefs.mixer, rs]);
@@ -175,6 +178,14 @@ export function Player({ model, xml, storageKey, header }: Props) {
         </div>
 
         <div className="extras">
+          <span className="inline-group" role="group" aria-label={t('player.vocalSound')}>
+            {t('player.vocalSound')}
+            {(['choir', 'piano'] as const).map((v) => (
+              <button key={v} className={prefs.vocalSound === v ? 'selected' : ''} aria-pressed={prefs.vocalSound === v} onClick={() => update({ vocalSound: v })}>
+                {t(v === 'choir' ? 'player.sound.choir' : 'player.sound.piano')}
+              </button>
+            ))}
+          </span>
           <label className="inline">
             <input type="checkbox" checked={prefs.metronome} onChange={(e) => update({ metronome: e.target.checked })} /> {t('player.metronome')}
           </label>
