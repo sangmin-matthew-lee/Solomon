@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import createVerovioModule from 'verovio/wasm';
 import { VerovioToolkit } from 'verovio/esm';
+import { isPartwiseMusicXml } from './scoreGuard';
 
 export interface RenderRequest {
   id: number;
@@ -19,10 +20,11 @@ let lastXml = '';
 self.onmessage = async (e: MessageEvent<RenderRequest>) => {
   const { id, xml, width, scale, mode } = e.data;
   try {
+    if (!isPartwiseMusicXml(xml)) throw new Error('not a MusicXML (score-partwise) document');
     const tk = await ready;
     if (mode === 'pages') {
       // A4 portrait in Verovio units (tenths of a millimetre)
-      tk.setOptions({ pageWidth: 2100, pageHeight: 2970, adjustPageHeight: false, breaks: 'auto', scale, footer: 'none', header: 'auto', svgViewBox: true, pageMarginTop: 80, pageMarginBottom: 80, pageMarginLeft: 80, pageMarginRight: 80 });
+      tk.setOptions({ inputFrom: 'musicxml', pageWidth: 2100, pageHeight: 2970, adjustPageHeight: false, breaks: 'auto', scale, footer: 'none', header: 'auto', svgViewBox: true, pageMarginTop: 80, pageMarginBottom: 80, pageMarginLeft: 80, pageMarginRight: 80 });
       tk.loadData(xml);
       lastXml = '';
       const pages: string[] = [];
@@ -32,6 +34,7 @@ self.onmessage = async (e: MessageEvent<RenderRequest>) => {
       return;
     }
     tk.setOptions({
+      inputFrom: 'musicxml', // never auto-detect: MEI can embed raw SVG
       // one tall page = continuous vertical scroll; systems reflow to the screen width
       pageWidth: Math.max(500, Math.round((width * 100) / scale)),
       pageHeight: 60000,

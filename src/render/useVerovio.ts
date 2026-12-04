@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RenderRequest, RenderResponse } from './verovio.worker';
+import { sanitizeSvg } from './safeSvg';
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -19,7 +20,7 @@ function getWorker() {
 export function renderScore(xml: string, width: number, scale: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, (r) => ('svg' in r ? resolve(r.svg) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
+    pending.set(id, (r) => ('svg' in r ? resolve(sanitizeSvg(r.svg)) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
     const req: RenderRequest = { id, xml, width, scale };
     getWorker().postMessage(req);
   });
@@ -29,7 +30,7 @@ export function renderScore(xml: string, width: number, scale: number): Promise<
 export function renderPages(xml: string, scale = 45): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, (r) => ('pages' in r ? resolve(r.pages) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
+    pending.set(id, (r) => ('pages' in r ? resolve(r.pages.map(sanitizeSvg)) : reject(new Error('error' in r ? r.error : 'unexpected response'))));
     const req: RenderRequest = { id, xml, width: 0, scale, mode: 'pages' };
     getWorker().postMessage(req);
   });

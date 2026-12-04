@@ -1,0 +1,8 @@
+# Cloudflare Pages response headers (not used by the Vite dev server).
+# script-src has no 'unsafe-inline': even if markup slipped past sanitizing, inline handlers would not run.
+# 'wasm-unsafe-eval' is required by Verovio's WebAssembly build.
+# connect-src: hosted Supabase, sample CDNs (piano: smpldsnds, choir: gleitz), data: for the choir loop table.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://*.supabase.co wss://*.supabase.co https://smpldsnds.github.io https://gleitz.github.io; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
