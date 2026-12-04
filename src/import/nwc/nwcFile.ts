@@ -1,8 +1,6 @@
 // Read an NWC file (.nwc or .nwctxt) and return its NWCTXT text.
 // .nwc 2.75 = "[NWZ]\0" + zlib( small binary header + NWCTXT ). Older .nwc versions (1.30–2.05)
 // hold a binary object format, read by the vendored nwc-viewer parser and written out as NWCTXT.
-import { parseNWC } from './vendor/parser.js';
-import { writeNWCTxt } from './vendor/nwctxt-writer.js';
 
 export class NwcError extends Error {
   code: 'nwc-old-version' | 'nwc-unknown';
@@ -45,14 +43,14 @@ function startsWith(bytes: Uint8Array, prefix: number[]) {
   return prefix.every((b, i) => bytes[i] === b);
 }
 
-/** Version "major.minor" from the binary header after "[NoteWorthy Composer]\0". */
-function binaryVersion(bytes: Uint8Array): string | null {
+/** Version word after "[NoteWorthy Composer]" + zero padding (same read as the vendored parser). */
+function binaryVersion(bytes: Uint8Array): { code: number; label: string } | null {
   const latin = new TextDecoder('latin1').decode(bytes.subarray(0, 200));
   const i = latin.indexOf('[NoteWorthy Composer]');
   if (i < 0) return null;
   let at = i + '[NoteWorthy Composer]'.length;
-  while (at < bytes.length && bytes[at] === 0) at++; // variable zero padding before the version
-  return `${bytes[at + 1]}.${String(bytes[at]).padStart(2, '0')}`;
+  while (at < bytes.length && bytes[at] === 0) at++;
+  return { code: bytes[at] | (bytes[at + 1] << 8), label: `${bytes[at + 1]}.${String(bytes[at]).padStart(2, '0')}` };
 }
 
 export interface NwcText {
@@ -69,17 +67,18 @@ export async function readNwc(bytes: Uint8Array): Promise<NwcText> {
   if (i >= 0) return { text: text.slice(i), convertedFrom: null };
   if (text.includes('[NoteWorthy ArtWare]') || text.includes('[NoteWorthy Composer]')) {
     const version = binaryVersion(body);
-    let converted: string;
+    // the binary reader (~90 KB) is only needed for this rare path
+    const [{ isValidVersion }, { parseNWC }, { writeNWCTxt }] = await Promise.all([
+      import('./vendor/constants.js'),
+      import('./vendor/parser.js'),
+      import('./vendor/nwctxt-writer.js'),
+    ]);
+    if (!version || !isValidVersion(version.code)) throw new NwcError('nwc-old-version', version?.label ?? null);
     try {
-      converted = writeNWCTxt(parseNWC(body));
-    } catch (e) {
-      // versions the parser doesn't know (e.g. 1.20) → ask for a re-save; anything else is a broken file
-      if (String(e).includes('Unsupported NWC version')) throw new NwcError('nwc-old-version', version);
-      throw new NwcError('nwc-unknown', version);
+      return { text: writeNWCTxt(parseNWC(body)), convertedFrom: version.label };
+    } catch {
+      throw new NwcError('nwc-unknown', version.label);
     }
-    const j = converted.indexOf(TEXT_MARK);
-    if (j < 0) throw new NwcError('nwc-unknown', version);
-    return { text: converted.slice(j), convertedFrom: version };
   }
   throw new NwcError('nwc-unknown');
 }

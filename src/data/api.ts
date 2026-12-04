@@ -130,6 +130,16 @@ export async function setShared(id: string, shared: boolean) {
   check(await supabase.from('scores').update({ is_shared: shared }).eq('id', id));
 }
 
+/** "Posted" = members can open it: published at least once and shared. */
+export const isPosted = (s: Pick<ScoreListItem, 'published_at' | 'is_shared'>) => !!s.published_at && s.is_shared;
+
+/** on: publish the saved draft if it is ahead of the published version, then share; off: stop sharing */
+export async function postScore(s: ScoreListItem, on: boolean) {
+  if (!on) return setShared(s.id, false);
+  if (hasUnpublishedChanges(s)) await publishScore(s.id);
+  if (!s.is_shared) await setShared(s.id, true);
+}
+
 export async function deleteScore(id: string) {
   const { data: u } = await supabase.auth.getUser();
   const folder = `${u.user!.id}/${id}`;

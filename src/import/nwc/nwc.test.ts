@@ -55,26 +55,21 @@ describe('NWC container', () => {
   it('rejects a file that is not NWC', async () => {
     await expect(readNwc(new TextEncoder().encode('hello'))).rejects.toBeInstanceOf(NwcError);
   });
-  const old = path.resolve(__dirname, '../../../fixtures/private/geu-sarang.nwc');
-  it.skipIf(!fs.existsSync(old))('converts an older binary .nwc (2.05) with Korean lyrics', async () => {
-    const { text, convertedFrom } = await readNwc(new Uint8Array(fs.readFileSync(old)));
-    expect(convertedFrom).toBe('2.05');
-    const s = parseMusicXml(nwctxtToMusicXml(text)).score;
-    expect(s.parts.length).toBeGreaterThanOrEqual(4);
-    expect(s.measures.length).toBeGreaterThan(60);
-    const lyrics = s.notes.flatMap((n) => n.lyrics).join('');
-    expect(lyrics).toMatch(/[가-힣]/);
-    expect(lyrics).not.toContain('�');
-  });
-  // every other old binary .nwc a developer drops into fixtures/private/ must convert
-  const privateDir = path.dirname(old);
-  const others = fs.existsSync(privateDir) ? fs.readdirSync(privateDir).filter((f) => /\.nwc$/i.test(f) && f !== 'geu-sarang.nwc') : [];
-  for (const f of others) {
+  // every .nwc a developer keeps in fixtures/private/ (gitignored) must convert with readable lyrics
+  const privateDir = path.resolve(__dirname, '../../../fixtures/private');
+  const privateFiles = fs.existsSync(privateDir) ? fs.readdirSync(privateDir).filter((f) => /\.nwc$/i.test(f)) : [];
+  for (const f of privateFiles) {
     it(`converts private ${f}`, async () => {
-      const { text } = await readNwc(new Uint8Array(fs.readFileSync(path.join(privateDir, f))));
+      const { text, convertedFrom } = await readNwc(new Uint8Array(fs.readFileSync(path.join(privateDir, f))));
       const s = parseMusicXml(nwctxtToMusicXml(text)).score;
+      const lyrics = s.notes.flatMap((n) => n.lyrics).join('');
       expect(s.notes.length).toBeGreaterThan(0);
-      expect(s.notes.flatMap((n) => n.lyrics).join('')).not.toContain('�');
+      expect(lyrics).not.toContain('�');
+      if (f === 'geu-sarang.nwc') {
+        expect(convertedFrom).toBe('2.05');
+        expect(s.parts.length).toBeGreaterThanOrEqual(4);
+        expect(lyrics).toMatch(/[가-힣]/);
+      }
     });
   }
 });

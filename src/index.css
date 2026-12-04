@@ -174,8 +174,7 @@ select {
   flex: 1;
   min-width: 0;
 }
-.song-list input[type='checkbox']:not([role='switch']),
-.bulk-bar input[type='checkbox'] {
+input.select-box {
   width: 1.2rem;
   height: 1.2rem;
 }
@@ -187,12 +186,7 @@ select {
   padding: 0.4rem 0.25rem;
   border-bottom: 1px solid var(--line);
 }
-.bulk-bar label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-button.small {
+button.compact {
   min-height: 0;
   padding: 0.25rem 0.6rem;
   font-size: 0.9rem;

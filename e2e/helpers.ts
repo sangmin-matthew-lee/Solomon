@@ -3,6 +3,8 @@ import path from 'node:path';
 
 export const FIXTURE = path.resolve('fixtures/private/geu-sarang.musicxml');
 export const FIXTURE_PDF = path.resolve('fixtures/private/geu-sarang.pdf');
+/** small NWC 2.75 file (MIT, committed) */
+export const NWC_FIXTURE = path.resolve('fixtures/nwc2musicxml/24_AmazingGrace.nwc');
 const email = process.env.E2E_EMAIL ?? 'leader@example.com';
 const password = process.env.E2E_PASSWORD ?? 'solomon-dev-1234';
 
@@ -18,6 +20,13 @@ export async function uploadFixture(page: Page) {
   await page.getByRole('link', { name: /악보 올리기|Upload score/ }).click();
   await page.locator('input[type=file]').setInputFiles(FIXTURE);
   await page.waitForURL(/\/edit\//);
+}
+
+/** Upload any score file through /new and wait for the editor. */
+export async function uploadFile(page: Page, file: string) {
+  await page.goto('/new');
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.waitForURL(/\/edit\//, { timeout: 30000 });
 }
 
 export async function deleteCurrentScore(page: Page) {

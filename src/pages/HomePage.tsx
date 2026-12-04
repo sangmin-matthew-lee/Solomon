@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { deleteScore, getMyLeader, hasUnpublishedChanges, listScores, publishScore, setShared, updateDisplayName, type ScoreListItem } from '../data/api';
+import { deleteScore, getMyLeader, hasUnpublishedChanges, isPosted, listScores, postScore, publishScore, updateDisplayName, type ScoreListItem } from '../data/api';
 import { supabase } from '../data/supabase';
 import { useI18n } from '../i18n';
 import { LangToggle } from '../App';
@@ -26,6 +26,7 @@ export function HomePage() {
   }, []);
 
   const reload = () => listScores().then(setScores);
+  const message = (e: unknown) => String(e instanceof Error ? e.message : e);
 
   const withBusy = async (ids: string[], work: () => Promise<unknown>) => {
     setBusy((b) => new Set([...b, ...ids]));
@@ -33,52 +34,36 @@ export function HomePage() {
     try {
       await work();
     } catch (e) {
-      setError(String(e));
+      setError(message(e));
     } finally {
-      await reload().catch((e) => setError(String(e)));
+      await reload().catch((e) => setError(message(e)));
       setBusy((b) => new Set([...b].filter((id) => !ids.includes(id))));
     }
   };
 
-  const isPosted = (s: ScoreListItem) => !!s.published_at && s.is_shared;
-
-  /** on = publish the saved draft (if it has unpublished changes) and share; off = stop sharing */
-  const togglePosted = (s: ScoreListItem) =>
-    withBusy([s.id], async () => {
-      if (isPosted(s)) return setShared(s.id, false);
-      if (hasUnpublishedChanges(s)) await publishScore(s.id);
-      if (!s.is_shared) await setShared(s.id, true);
-    });
-
-  const publishChanges = (s: ScoreListItem) => withBusy([s.id], () => publishScore(s.id));
-
   const toggleSelected = (id: string) =>
     setSelected((sel) => {
       const next = new Set(sel);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
 
-  const deleteSelected = () => {
-    const ids = [...selected].filter((id) => scores?.some((s) => s.id === id));
-    if (!ids.length) return;
-    const titles = scores!.filter((s) => selected.has(s.id)).map((s) => `• ${s.title}`).join('\n');
-    if (!window.confirm(`${t('home.deleteConfirm', { n: ids.length })}\n\n${titles}`)) return;
-    void withBusy(ids, async () => {
-      // one at a time so a failure stops with the rest intact
-      for (const id of ids) {
-        await deleteScore(id);
-        setSelected((sel) => {
-          const next = new Set(sel);
-          next.delete(id);
-          return next;
-        });
-      }
-    });
-  };
+  // ids of deleted scores may linger in `selected`; only rows still listed count
+  const chosen = (scores ?? []).filter((s) => selected.has(s.id));
+  const allSelected = !!scores?.length && chosen.length === scores.length;
 
-  const allSelected = !!scores?.length && scores.every((s) => selected.has(s.id));
+  const deleteSelected = () => {
+    if (!chosen.length) return;
+    const titles = chosen.map((s) => `• ${s.title}`).join('\n');
+    if (!window.confirm(`${t('home.deleteConfirm', { n: chosen.length })}\n\n${titles}`)) return;
+    void withBusy(
+      chosen.map((s) => s.id),
+      async () => {
+        // one at a time so a failure stops with the rest intact
+        for (const s of chosen) await deleteScore(s.id);
+      },
+    );
+  };
 
   const status = (s: ScoreListItem) => {
     if (!s.published_at) return t('home.status.draft');
@@ -123,48 +108,58 @@ export function HomePage() {
       ) : (
         <>
           <div className="bulk-bar">
-            <label>
+            <label className="inline">
               <input
                 type="checkbox"
+                className="select-box"
                 checked={allSelected}
                 onChange={() => setSelected(allSelected ? new Set() : new Set(scores.map((s) => s.id)))}
               />
               {t('home.selectAll')}
             </label>
-            <button className="danger" disabled={selected.size === 0 || busy.size > 0} onClick={deleteSelected}>
-              {t('home.deleteSelected', { n: selected.size })}
+            <button className="danger" disabled={chosen.length === 0 || busy.size > 0} onClick={deleteSelected}>
+              {t('home.deleteSelected', { n: chosen.length })}
             </button>
           </div>
           <ul className="song-list">
-            {scores.map((s) => (
-              <li key={s.id} className={busy.has(s.id) ? 'busy' : ''}>
-                <input
-                  type="checkbox"
-                  aria-label={t('home.select', { title: s.title })}
-                  checked={selected.has(s.id)}
-                  onChange={() => toggleSelected(s.id)}
-                />
-                <span className="song-title">
-                  <Link to={`/edit/${s.id}`}>{s.title}</Link> <span className="badge">{status(s)}</span>
-                </span>
-                {isPosted(s) && hasUnpublishedChanges(s) && (
-                  <button className="small" disabled={busy.has(s.id)} onClick={() => publishChanges(s)} title={t('editor.publishHint')}>
-                    {t('home.publishChanges')}
-                  </button>
-                )}
-                <label className="switch" title={t('home.postHint')}>
+            {scores.map((s) => {
+              const posted = isPosted(s);
+              return (
+                <li key={s.id} className={busy.has(s.id) ? 'busy' : ''}>
                   <input
                     type="checkbox"
-                    role="switch"
-                    aria-label={t('home.post', { title: s.title })}
-                    checked={isPosted(s)}
-                    disabled={busy.has(s.id)}
-                    onChange={() => togglePosted(s)}
+                    className="select-box"
+                    aria-label={t('home.select', { title: s.title })}
+                    checked={selected.has(s.id)}
+                    onChange={() => toggleSelected(s.id)}
                   />
-                  <span>{isPosted(s) ? t('home.posted') : t('home.notPosted')}</span>
-                </label>
-              </li>
-            ))}
+                  <span className="song-title">
+                    <Link to={`/edit/${s.id}`}>{s.title}</Link> <span className="badge">{status(s)}</span>
+                  </span>
+                  {posted && hasUnpublishedChanges(s) && (
+                    <button
+                      className="compact"
+                      disabled={busy.has(s.id)}
+                      onClick={() => withBusy([s.id], () => publishScore(s.id))}
+                      title={t('editor.publishHint')}
+                    >
+                      {t('home.publishChanges')}
+                    </button>
+                  )}
+                  <label className="switch" title={t('home.postHint')}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={t('home.post', { title: s.title })}
+                      checked={posted}
+                      disabled={busy.has(s.id)}
+                      onChange={() => withBusy([s.id], () => postScore(s, !posted))}
+                    />
+                    <span>{posted ? t('home.posted') : t('home.notPosted')}</span>
+                  </label>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

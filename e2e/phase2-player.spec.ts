@@ -1,9 +1,6 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
-import path from 'node:path';
-import { deleteCurrentScore, login, waitForScore } from './helpers';
-
-const NWC = path.resolve('fixtures/nwc2musicxml/24_AmazingGrace.nwc');
+import { deleteCurrentScore, login, waitForScore, NWC_FIXTURE, uploadFile } from './helpers';
 
 test('exports, print, metronome/count-in and listening in another key', async ({ page, browser }) => {
   const errors: string[] = [];
@@ -17,9 +14,7 @@ test('exports, print, metronome/count-in and listening in another key', async ({
   };
   await page.addInitScript(stubPrint);
   await login(page);
-  await page.goto('/new');
-  await page.locator('input[type=file]').setInputFiles(NWC);
-  await page.waitForURL(/\/edit\//);
+  await uploadFile(page, NWC_FIXTURE);
 
   // exports in the leader editor
   for (const [kind, ext] of [
