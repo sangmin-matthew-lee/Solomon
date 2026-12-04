@@ -42,6 +42,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Exports use the current key/tempo; MIDI one track per voice; PDF via print dialog.
 - Player: metronome toggle; count-in (one measure) only on Play; "listen in another key" changes sound and notation, saved per device; explicit Save draft kept.
 - Older binary .nwc (1.30–2.05, e.g. 1.70) are converted in the browser with vendored nwc-viewer code; the import adds a "Converted from NoteWorthy Composer x.xx" warning. Only versions it can't read ask for a re-save. Solomon is therefore GPL-2.0.
+- Main page: per-song "Posted" switch (on = publish the saved draft if it has unpublished changes + share; off = stop sharing), "Publish changes" when posted but behind the draft, and checkboxes for deleting several scores at once (one confirm).
 - S/A/T/B sound: member chooses Choir ("aah", default) or Piano per device; Piano/Chords channels always piano.
 - Drifted lyrics (source files that store lyrics as a stream): leader tools = shift syllables one note earlier/later from a note to the end of the part (Alt+←/→), copy lyrics by beat position, and "possibly misaligned" measure hints vs the first lyric staff.
 
