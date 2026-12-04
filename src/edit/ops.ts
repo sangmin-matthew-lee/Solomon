@@ -21,7 +21,7 @@ import {
   type PartContext,
 } from './measure';
 
-export type EditErrorCode = 'past-barline' | 'tuplet' | 'not-representable' | 'no-note' | 'no-measure' | 'last-measure';
+export type EditErrorCode = 'past-barline' | 'tuplet' | 'not-representable' | 'no-note' | 'no-measure' | 'last-measure' | 'split-chord';
 export class EditError extends Error {
   code: EditErrorCode;
   constructor(code: EditErrorCode) {
@@ -171,7 +171,9 @@ export function recomputeAccidentals(measure: Element, fifths: number) {
     const inEffect = state.has(k) ? state.get(k)! : keyAlter(p.step, keyNow);
     const tiedFrom = kids(el, 'tie').some((t) => t.getAttribute('type') === 'stop');
     kid(el, 'accidental')?.remove();
-    if (!(tiedFrom && !state.has(k) && inEffect === p.alter) && inEffect !== p.alter) {
+    // a note tied over the barline carries its accidental from the previous bar; never repeat it
+    const tiedOver = tiedFrom && !state.has(k);
+    if (!tiedOver && inEffect !== p.alter) {
       const acc = el.ownerDocument.createElement('accidental');
       acc.textContent = ACC[p.alter] ?? 'natural';
       el.insertBefore(acc, kids(el).find((c) => AFTER_ACCIDENTAL.includes(c.tagName)) ?? null);
@@ -262,6 +264,8 @@ function overwrite(doc: Document, c: MeasureContent, ctx: PartContext, voice: { 
       continue;
     }
     if (isTuplet(e)) throw new EditError('tuplet');
+    // its notes end early or disappear: a tie into or out of them would dangle
+    for (const n of e.els) detachTies(n, e.onset < onset ? 'start' : 'both');
     if (e.onset < onset) {
       // shorten the event that starts before the region
       for (const n of e.els) if (!setNoteDuration(n, onset - e.onset, ctx.divisions)) throw new EditError('not-representable');
@@ -286,8 +290,11 @@ export function setDuration(doc: Document, id: string, dur: number): EditResult 
   for (const n of ev.els) setNoteDuration(n, dur, ctx.divisions);
   ev.dur = dur;
   if (dur > old) overwrite(doc, c, ctx, ev, ev.onset + old, dur - old, ev);
-  else if (dur < old) c.events.push(...restEvents(doc, ev.onset + dur, ev.onset + old, ctx.divisions, ev.voice, ev.staff));
-  // a tie no longer makes sense once the note length changed in the middle of a measure
+  else if (dur < old) {
+    // rests now separate the note from the one it was tied to
+    for (const n of ev.els) detachTies(n, 'start');
+    c.events.push(...restEvents(doc, ev.onset + dur, ev.onset + old, ctx.divisions, ev.voice, ev.staff));
+  }
   writeMeasure(l.measure, c);
   refreshMeasure(l.part, l.measure);
   return { touched: [l.measureIndex], select: id };
@@ -312,7 +319,12 @@ export function deleteNote(doc: Document, id: string): EditResult {
   const c = readMeasure(l.measure);
   const ev = eventOf(c, l.note);
   if (ev.els.length > 1) {
-    ev.els = ev.els.filter((n) => n !== l.note);
+    const rest = ev.els.filter((n) => n !== l.note);
+    // the voice advances by the chord's shortest note; removing it would shift everything after
+    const shortest = Math.min(...rest.map((n) => Number(kid(n, 'duration')?.textContent ?? 0)));
+    if (shortest > ev.dur) throw new EditError('split-chord');
+    detachTies(l.note);
+    ev.els = rest; // writeMeasure re-marks the <chord/> members
     l.note.remove();
     writeMeasure(l.measure, c);
     refreshMeasure(l.part, l.measure);
@@ -320,6 +332,7 @@ export function deleteNote(doc: Document, id: string): EditResult {
   }
   if (kid(l.note, 'rest')) return { touched: [], select: id };
   const n = l.note;
+  detachTies(n);
   for (const name of ['pitch', 'unpitched', 'tie', 'accidental', 'stem', 'beam', 'notations', 'lyric', 'notehead']) kids(n, name).forEach((x) => x.remove());
   const rest = doc.createElement('rest');
   n.insertBefore(rest, kid(n, 'duration') ?? n.firstChild);
@@ -479,17 +492,65 @@ export function addChordNote(doc: Document, id: string, step: Pitch['step']): Ed
   return { touched: [l.measureIndex], select: newId };
 }
 
-/** Toggle a tie from this note to the next note of the same pitch in the same voice. */
+/** The note a tie from `note` would end on: same pitch in the very next event of its voice/staff (or null). */
+function tieTarget(part: Element, note: Element, p: Pitch): Element | null {
+  const voice = kid(note, 'voice')?.textContent ?? '1';
+  const staff = kid(note, 'staff')?.textContent ?? '1';
+  const all = Array.from(part.getElementsByTagName('note'));
+  const sameLine = (n: Element) => (kid(n, 'voice')?.textContent ?? '1') === voice && (kid(n, 'staff')?.textContent ?? '1') === staff;
+  let k = all.indexOf(note) + 1;
+  // skip the rest of this chord and grace notes, then take the next event (a rest ends the search)
+  while (k < all.length && (!sameLine(all[k]) || kid(all[k], 'chord') || kid(all[k], 'grace'))) k++;
+  for (let j = k; j < all.length && (j === k || kid(all[j], 'chord')); j++) {
+    const q = readPitch(all[j]);
+    if (q && pitchToMidi(q) === pitchToMidi(p)) return all[j];
+  }
+  return null;
+}
+
+/** The note whose tie ends on `note`: same pitch in the previous event of its voice/staff (or null). */
+function tieSource(part: Element, note: Element, p: Pitch): Element | null {
+  const voice = kid(note, 'voice')?.textContent ?? '1';
+  const staff = kid(note, 'staff')?.textContent ?? '1';
+  const all = Array.from(part.getElementsByTagName('note'));
+  const sameLine = (n: Element) => (kid(n, 'voice')?.textContent ?? '1') === voice && (kid(n, 'staff')?.textContent ?? '1') === staff;
+  // skip back over this note's own chord head, then collect the previous event (members follow their head)
+  let k = all.indexOf(note);
+  while (k > 0 && kid(all[k], 'chord')) k--;
+  for (k--; k >= 0; k--) {
+    const n = all[k];
+    if (!sameLine(n) || kid(n, 'grace')) continue;
+    const q = readPitch(n);
+    if (q && pitchToMidi(q) === pitchToMidi(p) && kids(n, 'tie').some((t) => t.getAttribute('type') === 'start')) return n;
+    if (!kid(n, 'chord')) return null; // reached the head of the previous event
+  }
+  return null;
+}
+
+/** Before a note is removed or shortened, drop the matching half of any tie it is part of. */
+function detachTies(note: Element, which: 'start' | 'both' = 'both') {
+  const p = readPitch(note);
+  const part = note.parentElement?.parentElement;
+  if (!p || !part) return;
+  const ties = kids(note, 'tie').map((t) => t.getAttribute('type'));
+  if (ties.includes('start')) {
+    const next = tieTarget(part, note, p);
+    if (next) removeTie(next, 'stop');
+    removeTie(note, 'start');
+  }
+  if (which === 'both' && ties.includes('stop')) {
+    const prev = tieSource(part, note, p);
+    if (prev) removeTie(prev, 'start');
+    removeTie(note, 'stop');
+  }
+}
+
+/** Toggle a tie from this note to the same pitch in the next event of its voice. */
 export function toggleTie(doc: Document, id: string): EditResult {
   const l = locate(doc, id);
   const p = readPitch(l.note);
   if (!p) throw new EditError('no-note');
-  const voice = kid(l.note, 'voice')?.textContent ?? '1';
-  const all = Array.from(l.part.getElementsByTagName('note'));
-  const next = all.slice(all.indexOf(l.note) + 1).find((n) => {
-    const q = readPitch(n);
-    return (kid(n, 'voice')?.textContent ?? '1') === voice && q && pitchToMidi(q) === pitchToMidi(p);
-  });
+  const next = tieTarget(l.part, l.note, p);
   const has = kids(l.note, 'tie').some((t) => t.getAttribute('type') === 'start');
   const touched = [l.measureIndex];
   if (has) {

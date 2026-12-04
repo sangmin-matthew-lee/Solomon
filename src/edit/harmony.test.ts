@@ -19,6 +19,10 @@ describe('chord symbols', () => {
     expect(parseChord('hello')).toBeNull();
     expect(chordLabel(parseChord('Ebm7/Db')!)).toBe('E♭m7/D♭');
     expect(chordMidis(parseChord('C')!)).toEqual([36, 60, 64, 67]);
+    expect(chordMidis(parseChord('G7sus4')!)).toEqual([43, 67, 72, 74, 77]);
+    expect(chordMidis(parseChord('Cadd9')!)).toEqual([36, 60, 64, 67, 74]);
+    expect(chordMidis({ root: { step: 'C', alter: 0 }, bass: null, kind: 'none', text: 'N.C.' })).toEqual([]);
+    expect(chordMidis({ root: { step: 'C', alter: 0 }, bass: null, kind: 'dominant-13th', text: '' })).toHaveLength(7);
   });
 
   it('writes, reads, transposes and removes a chord at a note', () => {

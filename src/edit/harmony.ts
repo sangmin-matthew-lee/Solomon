@@ -67,12 +67,35 @@ export function chordLabel(h: Pick<HarmonyEvent, 'root' | 'bass' | 'kind' | 'tex
   return `${h.root.step}${acc(h.root.alter)}${suffix}${h.bass ? `/${h.bass.step}${acc(h.bass.alter)}` : ''}`;
 }
 
-/** Pitches (MIDI) of a chord for playback: close voicing around middle C, bass an octave below. */
-export function chordMidis(h: Pick<HarmonyEvent, 'root' | 'bass' | 'kind'>): number[] {
+/** Tones of MusicXML kinds that chord entry never writes but imported files may use. */
+const OTHER_KIND_TONES: Record<string, number[]> = {
+  none: [], // N.C.
+  'augmented-seventh': [0, 4, 8, 10],
+  'dominant-11th': [0, 4, 7, 10, 14, 17],
+  'dominant-13th': [0, 4, 7, 10, 14, 21],
+  'major-11th': [0, 4, 7, 11, 14, 17],
+  'major-13th': [0, 4, 7, 11, 14, 21],
+  'minor-11th': [0, 3, 7, 10, 14, 17],
+  'minor-13th': [0, 3, 7, 10, 14, 21],
+  power: [0, 7],
+  pedal: [0],
+};
+
+/** Intervals a chord sounds: its written suffix first (7sus4, add9 share a kind with others), then its kind. */
+function chordTones(h: Pick<HarmonyEvent, 'kind' | 'text'>): number[] {
+  if (h.kind === 'none') return [];
+  const byText = h.text ? KINDS.find((k) => k.re.test(h.text.replace(/\s+/g, ''))) : undefined;
+  if (byText) return byText.tones;
+  return KINDS.find((k) => k.kind === h.kind)?.tones ?? OTHER_KIND_TONES[h.kind] ?? KINDS.find((k) => k.kind === 'major')!.tones;
+}
+
+/** Pitches (MIDI) of a chord for playback: close voicing around middle C, bass an octave below. N.C. → none. */
+export function chordMidis(h: Pick<HarmonyEvent, 'root' | 'bass' | 'kind' | 'text'>): number[] {
+  const tones = chordTones(h);
+  if (!tones.length) return [];
   const semis: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const pc = (r: { step: string; alter: number }) => (((semis[r.step] + r.alter) % 12) + 12) % 12;
   const root = 48 + pc(h.root); // C3..B3
-  const tones = (KINDS.find((k) => k.kind === h.kind) ?? KINDS.find((k) => k.kind === 'major')!).tones;
   const upper = tones.map((t) => root + 12 + t);
   const bass = h.bass ? 36 + pc(h.bass) : root - 12;
   return [bass, ...upper];

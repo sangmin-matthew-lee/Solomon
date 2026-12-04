@@ -138,11 +138,22 @@ export class PlaybackEngine {
     return this.playing;
   }
 
+  /** bumped by halt(): a play() still waiting for samples gives up if it changed */
+  private startToken = 0;
+  private starting = false;
+
   async play(fromPos?: number) {
-    if (!this.tl) return;
-    if (!this.ctx) this.ctx = new AudioContext();
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
-    await this.ensureInstruments();
+    if (!this.tl || this.playing || this.starting) return;
+    const token = ++this.startToken;
+    this.starting = true;
+    try {
+      if (!this.ctx) this.ctx = new AudioContext();
+      if (this.ctx.state === 'suspended') await this.ctx.resume();
+      await this.ensureInstruments();
+    } finally {
+      this.starting = false;
+    }
+    if (token !== this.startToken || !this.tl || !this.ctx) return; // paused, stopped or disposed while loading
     let tick = fromPos !== undefined ? this.tl.posStart[fromPos] ?? 0 : this.pausedTick;
     const r = this.loopRange();
     if (r && (tick < r.start || tick >= r.end)) tick = r.start;
@@ -185,6 +196,8 @@ export class PlaybackEngine {
     this.halt();
     void this.ctx?.close();
     this.ctx = null;
+    this.clickGain = null; // belonged to the closed context
+    this.loadingPromise = null;
     this.instruments.clear();
     this.loadedSound.clear();
     this.gains.clear();
@@ -277,6 +290,7 @@ export class PlaybackEngine {
   }
 
   private halt() {
+    this.startToken++;
     this.playing = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;

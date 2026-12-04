@@ -78,7 +78,8 @@ export function readMeasure(measure: Element): MeasureContent {
   };
   for (const el of kids(measure)) {
     if (el.tagName === 'note') {
-      if (kid(el, 'grace') || kid(el, 'cue')) {
+      // grace notes take no time; cue notes do (they have a <duration>) and are ordinary events here
+      if (kid(el, 'grace')) {
         close();
         grace.push(el);
         continue;

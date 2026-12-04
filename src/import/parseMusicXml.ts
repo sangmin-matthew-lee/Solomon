@@ -251,7 +251,8 @@ export function parseMusicXml(xml: string): ParseResult {
           }
           case 'note': {
             const isChord = !!kid(el, 'chord');
-            if (kid(el, 'grace') || kid(el, 'cue')) break; // no playback time
+            if (kid(el, 'grace')) break; // no playback time
+            // cue notes take time like a rest but are not sung/played
             const dur = (num(el, 'duration') ?? 0) * scale();
             if (!isChord || !group) {
               closeGroup();
@@ -260,7 +261,7 @@ export function parseMusicXml(xml: string): ParseResult {
               group.minDur = Math.min(group.minDur, dur);
             }
             const pitchEl = kid(el, 'pitch');
-            if (!pitchEl || kid(el, 'rest')) break; // rest: group still advances the cursor
+            if (!pitchEl || kid(el, 'rest') || kid(el, 'cue')) break; // rest/cue: group still advances the cursor
             const step = text(pitchEl, 'step') as Pitch['step'];
             const pitch: Pitch = { step, alter: num(pitchEl, 'alter') ?? 0, octave: num(pitchEl, 'octave') ?? 4 };
             const ties = kids(el, 'tie').map((t) => t.getAttribute('type'));

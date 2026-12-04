@@ -130,7 +130,9 @@ export function buildTimeline(rs: ResolvedScore, order: number[], divisi: Record
     const len = beatLength(m.beats, m.beatType, score.ticksPerQuarter);
     // pickups and short measures: count beats back from the barline so the downbeat lines up
     const offset = m.length % len;
-    for (let at = offset; at < m.length; at += len) beats.push({ tick: posStart[pos] + at, accent: at === 0 });
+    // an opening pickup has no barline before it, so even a whole-beat pickup starts unaccented
+    const pickup = mi === 0 && m.length < (m.beats * score.ticksPerQuarter * 4) / m.beatType;
+    for (let at = offset; at < m.length; at += len) beats.push({ tick: posStart[pos] + at, accent: at === 0 && !pickup });
   });
   return { notes, beats, posStart, total: t, order };
 }

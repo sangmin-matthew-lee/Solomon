@@ -63,3 +63,16 @@ describe('metronome beats', () => {
     expect(beatLength(3, 8, 16)).toBe(8);
   });
 });
+
+describe('metronome pickup', () => {
+  it('does not accent the first beat of a whole-beat opening pickup', () => {
+    const xml = `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>
+<part id="P1"><measure number="0" implicit="yes"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note></measure>
+<measure number="1"><note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>`;
+    const { score } = parseMusicXml(xml);
+    const rs = resolveScore(score, defaultSettings(score));
+    const tl = buildTimeline(rs, playOrder(score.measures));
+    expect(tl.beats.map((b) => b.accent)).toEqual([false, true, false, false, false]);
+  });
+});

@@ -47,4 +47,4 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Drifted lyrics (source files that store lyrics as a stream): leader tools = shift syllables one note earlier/later from a note to the end of the part (Alt+←/→), copy lyrics by beat position, and "possibly misaligned" measure hints vs the first lyric staff.
 
 ## Rules
-- The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`).
+- The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`). Only exception: the MIT-licensed converter regression files in `fixtures/nwc2musicxml/`.

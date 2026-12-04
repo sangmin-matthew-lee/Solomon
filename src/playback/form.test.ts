@@ -16,6 +16,14 @@ describe('playOrder', () => {
     const ms = [m(0), m(1, { repeatStart: true }), m(2), m(3, { endings: [1], repeatEnd: true }), m(4, { endings: [2] }), m(5)];
     expect(playOrder(ms)).toEqual([0, 1, 2, 3, 1, 2, 4, 5]);
   });
+  it('takes a later repeat after a first/second-ending section', () => {
+    const ms = [m(0), m(1, { endings: [1], repeatEnd: true }), m(2, { endings: [2] }), m(3, { repeatStart: true }), m(4, { repeatEnd: true })];
+    expect(playOrder(ms)).toEqual([0, 1, 0, 2, 3, 4, 3, 4]);
+  });
+  it('takes a later bare :| after endings, back to the end of the volta group', () => {
+    const ms = [m(0), m(1, { endings: [1], repeatEnd: true }), m(2, { endings: [2] }), m(3), m(4, { repeatEnd: true }), m(5)];
+    expect(playOrder(ms)).toEqual([0, 1, 0, 2, 3, 4, 3, 4, 5]);
+  });
   it('repeats from the start when there is no forward repeat', () => {
     expect(playOrder([m(0), m(1, { repeatEnd: true }), m(2)])).toEqual([0, 1, 0, 1, 2]);
   });

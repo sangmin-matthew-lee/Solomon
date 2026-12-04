@@ -26,12 +26,21 @@ export function playOrder(measures: Measure[]): number[] {
   let pass = 1;
   let jumped = false;
   let guard = 0;
+  // leaving a volta group closes its repeat: later |: … :| sections start counting passes afresh
+  const leavesVoltaGroup = (k: number) => measures[k].endings.length > 0 && (k + 1 >= n || !measures[k + 1].endings.length);
+  const advance = () => {
+    if (leavesVoltaGroup(i) && !jumped) {
+      pass = 1;
+      repeatStart = i + 1;
+    }
+    i++;
+  };
   while (i < n && guard++ < n * 20) {
     const m = measures[i];
     if (m.repeatStart && !jumped && pass === 1) repeatStart = i;
     const playThis = !m.endings.length || (jumped ? m.endings.includes(lastEnding[i]) : m.endings.includes(pass));
     if (!playThis) {
-      i++;
+      advance();
       continue;
     }
     seq.push(i);
@@ -59,7 +68,7 @@ export function playOrder(measures: Measure[]): number[] {
       i = m.daCapo || segno < 0 ? 0 : segno;
       continue;
     }
-    i++;
+    advance();
   }
   return seq;
 }

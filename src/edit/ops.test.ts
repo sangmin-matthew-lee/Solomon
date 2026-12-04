@@ -150,3 +150,52 @@ describe.skipIf(!hasFixture)('fixture edits keep the score consistent', () => {
     expect(after.notes.map((n) => n.id).sort()).toEqual(before.notes.map((n) => n.id).sort());
   });
 });
+
+const head = (fifths: number) =>
+  `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`;
+const note = (step: string, octave: number, dur: number, extra = '', alter = 0) =>
+  `<note>${extra.includes('<chord/>') ? '<chord/>' : ''}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch><duration>${dur}</duration>${extra.replace('<chord/>', '')}<voice>1</voice><type>${dur === 1 ? 'quarter' : dur === 2 ? 'half' : dur === 3 ? 'half' : 'whole'}</type>${dur === 3 ? '<dot/>' : ''}</note>`;
+
+describe('review fixes', () => {
+  it('a note tied over the barline gets no repeated accidental after an edit', () => {
+    const xml = `${head(0)}${note('C', 5, 3)}${note('F', 5, 1, '<tie type="start"/>', 1)}</measure>
+<measure number="2">${note('F', 5, 1, '<tie type="stop"/>', 1)}${note('G', 5, 1)}${note('A', 5, 2)}</measure></part></score-partwise>`;
+    const { doc, sop } = setup(xml);
+    const g = sop().find((n) => n.pitch?.step === 'G')!;
+    stepSemitone(doc, g.id, 1); // any edit in bar 2 recomputes its accidentals
+    const bar2 = serialize(doc).split('<measure number="2"')[1];
+    expect(bar2.split('<note').filter((s) => s.includes('<step>F</step>'))[0]).not.toContain('<accidental>');
+  });
+  it('T only ties to the very next note of the same pitch', () => {
+    const xml = `${head(0)}${note('C', 5, 1)}${note('D', 5, 1)}${note('C', 5, 1)}${note('C', 5, 1)}</measure></part></score-partwise>`;
+    const { doc, sop } = setup(xml);
+    expect(() => toggleTie(doc, sop()[0].id)).toThrow(EditError);
+    toggleTie(doc, sop()[2].id);
+    expect(sop().filter((n) => n.tieStop).map((n) => n.id)).toEqual([sop()[3].id]);
+  });
+  it('deleting a tied note clears the tie on its partner', () => {
+    const xml = `${head(0)}${note('C', 5, 1)}${note('E', 5, 1, '<tie type="start"/>')}${note('E', 5, 1, '<tie type="stop"/>')}${note('C', 5, 1)}</measure></part></score-partwise>`;
+    const { doc, sop } = setup(xml);
+    deleteNote(doc, sop()[1].id);
+    expect(serialize(doc)).not.toContain('<tie type=');
+  });
+  it('refuses to delete the only shortest note of a split-stem chord', () => {
+    const xml = `${head(0)}${note('C', 5, 1)}${note('E', 5, 2, '<chord/>')}${note('D', 5, 1)}${note('C', 5, 2)}</measure></part></score-partwise>`;
+    const { doc, sop } = setup(xml);
+    const at = (step: string) => sop().find((n) => n.onset === 0 && n.pitch?.step === step)!;
+    const later = () => sop().filter((n) => n.onset > 0).map((n) => n.onset);
+    const before = later();
+    expect(() => deleteNote(doc, at('C').id)).toThrow(EditError);
+    deleteNote(doc, at('E').id); // removing the longer member is fine
+    expect(later()).toEqual(before);
+  });
+  it('cue notes take time: an edit keeps the notes after them in place', () => {
+    const xml = `${head(0)}<note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>${note('C', 5, 1)}${note('D', 5, 1)}</measure></part></score-partwise>`;
+    const { doc, sop } = setup(xml);
+    const onsets = sop().map((n) => n.onset);
+    expect(onsets.length).toBe(2); // cue note is not sung
+    stepSemitone(doc, sop()[0].id, 1);
+    expect(sop().map((n) => n.onset)).toEqual(onsets);
+  });
+});
