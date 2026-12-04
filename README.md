@@ -13,3 +13,7 @@ Praise Team Practice & Score App: a leader uploads a MusicXML score, fixes voice
 - Apply migrations to the hosted project with `npx supabase link` + `npx supabase db push`, and set Auth → Site URL to the Pages URL.
 
 Piano: Splendid Grand Piano samples (public domain, AKAI) via smplr. Choir: "Choir Aahs" from the FluidR3_GM soundfont (MIT) via the MIDI.js soundfonts CDN (gleitz). Notation: Verovio (LGPL-3.0).
+NWC import: NWC 2.75 text → MusicXML is a TypeScript port of nwc2musicxml (MIT); older binary .nwc files (1.30–2.05) are read with code vendored from [nwc-viewer](https://github.com/zz85/nwc-viewer) (GPL-2.0, `src/import/nwc/vendor/`).
+
+## License
+GPL-2.0 (see `LICENSE`).

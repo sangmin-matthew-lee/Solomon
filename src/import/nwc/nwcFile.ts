@@ -1,6 +1,8 @@
 // Read an NWC file (.nwc or .nwctxt) and return its NWCTXT text.
-// .nwc 2.75 = "[NWZ]\0" + zlib( small binary header + NWCTXT ). Older .nwc versions hold a
-// different binary format inside the same container and are not supported.
+// .nwc 2.75 = "[NWZ]\0" + zlib( small binary header + NWCTXT ). Older .nwc versions (1.30–2.05)
+// hold a binary object format, read by the vendored nwc-viewer parser and written out as NWCTXT.
+import { parseNWC } from './vendor/parser.js';
+import { writeNWCTxt } from './vendor/nwctxt-writer.js';
 
 export class NwcError extends Error {
   code: 'nwc-old-version' | 'nwc-unknown';
@@ -48,16 +50,36 @@ function binaryVersion(bytes: Uint8Array): string | null {
   const latin = new TextDecoder('latin1').decode(bytes.subarray(0, 200));
   const i = latin.indexOf('[NoteWorthy Composer]');
   if (i < 0) return null;
-  const at = i + '[NoteWorthy Composer]'.length + 1;
+  let at = i + '[NoteWorthy Composer]'.length;
+  while (at < bytes.length && bytes[at] === 0) at++; // variable zero padding before the version
   return `${bytes[at + 1]}.${String(bytes[at]).padStart(2, '0')}`;
 }
 
-export async function readNwc(bytes: Uint8Array): Promise<string> {
+export interface NwcText {
+  text: string;
+  /** set when the file was an older binary .nwc converted to text, e.g. "1.70" */
+  convertedFrom: string | null;
+}
+
+export async function readNwc(bytes: Uint8Array): Promise<NwcText> {
   let body = bytes;
   if (startsWith(bytes, NWZ)) body = await inflate(bytes.subarray(6));
   const text = decodeText(body);
   const i = text.indexOf(TEXT_MARK);
-  if (i >= 0) return text.slice(i);
-  if (text.includes('[NoteWorthy ArtWare]') || text.includes('[NoteWorthy Composer]')) throw new NwcError('nwc-old-version', binaryVersion(body));
+  if (i >= 0) return { text: text.slice(i), convertedFrom: null };
+  if (text.includes('[NoteWorthy ArtWare]') || text.includes('[NoteWorthy Composer]')) {
+    const version = binaryVersion(body);
+    let converted: string;
+    try {
+      converted = writeNWCTxt(parseNWC(body));
+    } catch (e) {
+      // versions the parser doesn't know (e.g. 1.20) → ask for a re-save; anything else is a broken file
+      if (String(e).includes('Unsupported NWC version')) throw new NwcError('nwc-old-version', version);
+      throw new NwcError('nwc-unknown', version);
+    }
+    const j = converted.indexOf(TEXT_MARK);
+    if (j < 0) throw new NwcError('nwc-unknown', version);
+    return { text: converted.slice(j), convertedFrom: version };
+  }
   throw new NwcError('nwc-unknown');
 }

@@ -39,7 +39,7 @@ export async function readScoreFile(file: File): Promise<ParseResult> {
   if (kind === 'musescore') throw new ImportError('musescore');
   if (kind === 'nwc') {
     // NWC → MusicXML entirely in the browser, then the normal MusicXML import (§5 normalization)
-    const text = await readNwc(new Uint8Array(await file.arrayBuffer()));
+    const { text, convertedFrom } = await readNwc(new Uint8Array(await file.arrayBuffer()));
     let xml: string;
     try {
       xml = nwctxtToMusicXml(text);
@@ -47,7 +47,14 @@ export async function readScoreFile(file: File): Promise<ParseResult> {
       if (e instanceof NwcConversionError && e.message === 'old') throw new ImportError('nwc-old');
       throw new ImportError('nwc-broken');
     }
-    return parseMusicXml(xml);
+    const result = parseMusicXml(xml);
+    if (convertedFrom) {
+      result.score.warnings.unshift({
+        code: 'nwc-converted',
+        message: `Converted from NoteWorthy Composer ${convertedFrom}: check notes, repeats and lyrics against the original`,
+      });
+    }
+    return result;
   }
   if (kind === 'other') throw new ImportError('unsupported');
   const xml = kind === 'mxl' ? unzipMxl(new Uint8Array(await file.arrayBuffer())) : await file.text();

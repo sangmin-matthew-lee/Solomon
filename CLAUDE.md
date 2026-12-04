@@ -18,7 +18,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - `src/playback/`: `form.ts` unrolls repeats/voltas/D.C./D.S.; `timeline.ts` builds note events from the model (never Verovio MIDI); `engine.ts` schedules into one instrument + GainNode per voice (`instruments.ts`: piano = public-domain Splendid Grand Piano via shared SampleLoader; choir = FluidR3_GM `choir_aahs` soundfont with our own loop points for notes > 2.6 s).
 - `src/render/verovio.worker.ts`: Verovio WASM in a worker, one tall page (continuous scroll).
 - `src/edit/`: DOM edits on the draft MusicXML (`ops.ts` notes/durations as per-voice event streams, `lyrics.ts`, `harmony.ts`, `newSong.ts`); the model is re-parsed after each edit, undo = stack of XML strings.
-- `src/import/nwc/`: `.nwc`/`.nwctxt` → NWCTXT (`nwcFile.ts`, UTF-8 then EUC-KR) → MusicXML (`nwc2musicxml.ts`, MIT port). Regression tests use `fixtures/nwc2musicxml/` (MIT, committed).
+- `src/import/nwc/`: `.nwc`/`.nwctxt` → NWCTXT (`nwcFile.ts`, UTF-8 then EUC-KR; older binary 1.30–2.05 via `vendor/` = nwc-viewer `lib/nwc2xml`, GPL-2.0, local changes in `vendor/README.md`) → MusicXML (`nwc2musicxml.ts`, MIT port). Regression tests use `fixtures/nwc2musicxml/` (MIT, committed).
 - `src/export/`: MIDI (one track per voice, repeats unrolled), downloads; PDF = `components/PrintScore.tsx` (Verovio A4 pages + browser print dialog).
 - Data: Supabase. `scores` holds `draft`/`draft_xml` and `published`/`published_xml`; team members read only via the `get_shared_score` / `get_team` RPCs.
 
@@ -41,7 +41,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - New song: SATB = four staves; or melody + chords. Chord symbols play as block chords ("Chords" channel) only when there is no accompaniment.
 - Exports use the current key/tempo; MIDI one track per voice; PDF via print dialog.
 - Player: metronome toggle; count-in (one measure) only on Play; "listen in another key" changes sound and notation, saved per device; explicit Save draft kept.
-- Older binary .nwc (< 2.75) → message asking to re-save in NWC 2.75.
+- Older binary .nwc (1.30–2.05, e.g. 1.70) are converted in the browser with vendored nwc-viewer code; the import adds a "Converted from NoteWorthy Composer x.xx" warning. Only versions it can't read ask for a re-save. Solomon is therefore GPL-2.0.
 - S/A/T/B sound: member chooses Choir ("aah", default) or Piano per device; Piano/Chords channels always piano.
 - Drifted lyrics (source files that store lyrics as a stream): leader tools = shift syllables one note earlier/later from a note to the end of the part (Alt+←/→), copy lyrics by beat position, and "possibly misaligned" measure hints vs the first lyric staff.
 

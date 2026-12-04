@@ -30,7 +30,7 @@ function fingerprint(xml: string) {
 
 async function convert(file: string) {
   const bytes = new Uint8Array(fs.readFileSync(path.join(DIR, file)));
-  return nwctxtToMusicXml(await readNwc(bytes));
+  return nwctxtToMusicXml((await readNwc(bytes)).text);
 }
 
 describe('nwc2musicxml port matches the original converter output', () => {
@@ -48,14 +48,35 @@ describe('nwc2musicxml port matches the original converter output', () => {
 
 describe('NWC container', () => {
   it('reads a 2.75 .nwc (zlib) file', async () => {
-    const text = await readNwc(new Uint8Array(fs.readFileSync(path.join(DIR, 'v275.nwc'))));
+    const { text, convertedFrom } = await readNwc(new Uint8Array(fs.readFileSync(path.join(DIR, 'v275.nwc'))));
     expect(text.startsWith('!NoteWorthyComposer(2.75')).toBe(true);
+    expect(convertedFrom).toBeNull();
+  });
+  it('rejects a file that is not NWC', async () => {
+    await expect(readNwc(new TextEncoder().encode('hello'))).rejects.toBeInstanceOf(NwcError);
   });
   const old = path.resolve(__dirname, '../../../fixtures/private/geu-sarang.nwc');
-  it.skipIf(!fs.existsSync(old))('rejects older binary .nwc with its version', async () => {
-    await expect(readNwc(new Uint8Array(fs.readFileSync(old)))).rejects.toMatchObject({ code: 'nwc-old-version', version: '2.05' });
-    expect(NwcError).toBeDefined();
+  it.skipIf(!fs.existsSync(old))('converts an older binary .nwc (2.05) with Korean lyrics', async () => {
+    const { text, convertedFrom } = await readNwc(new Uint8Array(fs.readFileSync(old)));
+    expect(convertedFrom).toBe('2.05');
+    const s = parseMusicXml(nwctxtToMusicXml(text)).score;
+    expect(s.parts.length).toBeGreaterThanOrEqual(4);
+    expect(s.measures.length).toBeGreaterThan(60);
+    const lyrics = s.notes.flatMap((n) => n.lyrics).join('');
+    expect(lyrics).toMatch(/[가-힣]/);
+    expect(lyrics).not.toContain('�');
   });
+  // every other old binary .nwc a developer drops into fixtures/private/ must convert
+  const privateDir = path.dirname(old);
+  const others = fs.existsSync(privateDir) ? fs.readdirSync(privateDir).filter((f) => /\.nwc$/i.test(f) && f !== 'geu-sarang.nwc') : [];
+  for (const f of others) {
+    it(`converts private ${f}`, async () => {
+      const { text } = await readNwc(new Uint8Array(fs.readFileSync(path.join(privateDir, f))));
+      const s = parseMusicXml(nwctxtToMusicXml(text)).score;
+      expect(s.notes.length).toBeGreaterThan(0);
+      expect(s.notes.flatMap((n) => n.lyrics).join('')).not.toContain('�');
+    });
+  }
 });
 
 describe('Korean NWCTXT', () => {
@@ -85,6 +106,6 @@ describe('Korean NWCTXT', () => {
     // "!NoteWorthyComposer(2.75)\n" + |Lyric1|Text:"가"  with 가 = B0 A1 in EUC-KR
     const head = new TextEncoder().encode('!NoteWorthyComposer(2.75)\n|Lyric1|Text:"');
     const bytes = new Uint8Array([...head, 0xb0, 0xa1, 0x22, 0x0a]);
-    expect(await readNwc(bytes)).toContain('가');
+    expect((await readNwc(bytes)).text).toContain('가');
   });
 });
