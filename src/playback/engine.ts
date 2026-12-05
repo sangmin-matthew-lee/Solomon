@@ -147,8 +147,14 @@ export class PlaybackEngine {
     const token = ++this.startToken;
     this.starting = true;
     try {
-      if (!this.ctx) this.ctx = new AudioContext();
-      if (this.ctx.state === 'suspended') await this.ctx.resume();
+      if (!this.ctx) {
+        // iOS/iPadOS Safari mutes Web Audio in silent mode unless the page declares media playback (Safari 17+).
+        const session = (navigator as { audioSession?: { type: string } }).audioSession;
+        if (session) session.type = 'playback';
+        this.ctx = new AudioContext();
+      }
+      // Safari can also report 'interrupted' (e.g. after a call or switching apps)
+      if (this.ctx.state !== 'running') await this.ctx.resume();
       await this.ensureInstruments();
     } finally {
       this.starting = false;
