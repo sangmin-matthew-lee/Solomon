@@ -65,6 +65,8 @@ describe('NWC container', () => {
       const lyrics = s.notes.flatMap((n) => n.lyrics).join('');
       expect(s.notes.length).toBeGreaterThan(0);
       expect(lyrics).not.toContain('�');
+      // Korean syllables misread as Western letters (이 → ÀÌ, 하 → ÇÏ)
+      if (/[가-힣]/.test(lyrics)) expect(lyrics).not.toMatch(/[À-ÿ]/);
       if (f === 'geu-sarang.nwc') {
         expect(convertedFrom).toBe('2.05');
         expect(s.parts.length).toBeGreaterThanOrEqual(4);

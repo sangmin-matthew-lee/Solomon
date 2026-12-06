@@ -8,3 +8,6 @@ Local changes:
 - `parser.js`: removed the Node/Bun `zlib` lookup (top-level `await`) and the body of `decompress()`;
   Solomon inflates `[NWZ]` files itself before calling `parseNWC`.
 - Header comment and `// @ts-nocheck` on each file; `.d.ts` files for the two entry points.
+- `reader.js`: `setEncodingHint` / `sawUnambiguousKorean`. Strings are decoded one at a time, so a
+  Korean syllable whose EUC-KR bytes are both >= 0xC0 (이, 하, 지) passed as Western ("ÀÌ");
+  `nwcFile.ts` re-parses with an `euc-kr` hint when the file has unambiguous Korean text.

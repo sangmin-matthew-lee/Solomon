@@ -22,7 +22,7 @@ import {
   type EditResult,
 } from '../edit/ops';
 import { advanceQ, cursorNoteId, moveQ, toCursor, toQ, type QCursor } from '../edit/cursor';
-import { fixSyllabic, getLyric, lyricDrift, shiftLyrics, sungNotes, versesIn, writeLyric } from '../edit/lyrics';
+import { chordHead, fixSyllabic, getLyric, lyricDrift, shiftLyrics, sungNotes, versesIn, writeLyric } from '../edit/lyrics';
 import { chordAt, setChordAt } from '../edit/harmony';
 import { ScoreView, type ScoreApi } from './ScoreView';
 import { PdfPane } from './PdfPane';
@@ -167,7 +167,10 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     const n = score.notes.find((x) => x.id === noteId);
     return n ? sungNotes(score, doc, n.partId, n.staff, n.srcVoice) : [];
   };
-  const openLyric = (noteId: string) => {
+  // an upper chord tone stands for its chord: lyrics and chord symbols live on the first written note
+  const headOf = (noteId: string) => safe(() => chordHead(locate(doc, noteId).note).getAttribute('id')) ?? noteId;
+  const openLyric = (clickedId: string) => {
+    const noteId = headOf(clickedId);
     const note = safe(() => locate(doc, noteId).note);
     if (!note) return;
     setSelected(noteId);
@@ -199,7 +202,7 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     }
     if (action === 'close') return setOverlay(null);
     const i = line.indexOf(id);
-    const nextId = line[i + (action === 'prev' ? -1 : 1)];
+    const nextId = i < 0 ? undefined : line[i + (action === 'prev' ? -1 : 1)]; // not on the line (e.g. tie continuation): stop
     if (!nextId) return setOverlay(null);
     setTimeout(() => openLyricFresh(nextId), 0);
   };
@@ -210,7 +213,8 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     setOverlay({ kind: 'lyric', noteId, value: note ? getLyric(note, verse)?.text ?? '' : '' });
     apiRef.current?.scrollToId(noteId);
   };
-  const openChord = (noteId: string) => {
+  const openChord = (clickedId: string) => {
+    const noteId = headOf(clickedId);
     setSelected(noteId);
     setOverlay({ kind: 'chord', noteId, value: safe(() => chordAt(doc, noteId)) ?? '' });
   };
@@ -224,7 +228,8 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
     }
     if (!move) return setOverlay(null);
     const line = lineFor(id);
-    const nextId = line[line.indexOf(id) + 1];
+    const i = line.indexOf(id);
+    const nextId = i < 0 ? undefined : line[i + 1];
     if (!nextId) return setOverlay(null);
     setTimeout(() => {
       setSelected(nextId);

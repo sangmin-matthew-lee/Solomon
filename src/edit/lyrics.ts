@@ -10,6 +10,21 @@ function lyricEl(note: Element, verse: number): Element | undefined {
   return kids(note, 'lyric').find((l) => (Number(l.getAttribute('number')) || 1) === verse);
 }
 
+/**
+ * The note that carries a chord's lyrics: the first written note of the chord. Clicking an upper
+ * chord tone (a <note> with <chord/>) must edit the chord's syllable, not start a second one.
+ */
+export function chordHead(note: Element): Element {
+  let n = note;
+  while (kid(n, 'chord')) {
+    let prev = n.previousElementSibling;
+    while (prev && prev.tagName !== 'note') prev = prev.previousElementSibling;
+    if (!prev) break;
+    n = prev;
+  }
+  return n;
+}
+
 export interface LyricInfo {
   text: string;
   hyphenAfter: boolean;

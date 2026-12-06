@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../import/parseMusicXml';
 import { hasFixture, loadFixture } from '../test/fixture';
 import { locate, parseDoc, serialize } from './ops';
-import { copyLyrics, fixSyllabic, getLyric, lyricDrift, shiftLyrics, sungNotes, versesIn, writeLyric } from './lyrics';
+import { chordHead, copyLyrics, fixSyllabic, getLyric, lyricDrift, shiftLyrics, sungNotes, versesIn, writeLyric } from './lyrics';
 
 describe.skipIf(!hasFixture)('lyrics on the fixture', () => {
   const setup = () => {
@@ -82,5 +82,22 @@ describe.skipIf(!hasFixture)('re-aligning drifted lyrics on the fixture', () => 
     expect(line(s1, 'P3', m(s1, '28'), m(s1, '35'))).toBe(line(s1, 'P1', m(s1, '28'), m(s1, '35')));
     // outside the range untouched
     expect(line(s1, 'P3', m(s1, '10'), m(s1, '13'))).toBe(line(s0, 'P3', m(s0, '10'), m(s0, '13')));
+  });
+});
+
+describe('chordHead', () => {
+  it('maps an upper chord tone to the chord\'s first written note, which carries the lyric', () => {
+    const doc = parseDoc(`<score-partwise><part id="P1"><measure number="1">
+      <note id="a"><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><lyric number="1"><text>시</text></lyric></note>
+      <note id="b"><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration></note>
+      <note id="c"><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration></note>
+      <note id="d"><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration></note>
+    </measure></part></score-partwise>`);
+    const head = (id: string) => chordHead(locate(doc, id).note).getAttribute('id');
+    expect(head('c')).toBe('a');
+    expect(head('b')).toBe('a');
+    expect(head('a')).toBe('a');
+    expect(head('d')).toBe('d');
+    expect(getLyric(chordHead(locate(doc, 'c').note), 1)?.text).toBe('시');
   });
 });

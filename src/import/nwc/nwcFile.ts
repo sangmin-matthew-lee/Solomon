@@ -68,16 +68,26 @@ export async function readNwc(bytes: Uint8Array): Promise<NwcText> {
   if (text.includes('[NoteWorthy ArtWare]') || text.includes('[NoteWorthy Composer]')) {
     const version = binaryVersion(body);
     // the binary reader (~90 KB) is only needed for this rare path
-    const [{ isValidVersion }, { parseNWC }, { writeNWCTxt }] = await Promise.all([
+    const [{ isValidVersion }, { parseNWC }, { writeNWCTxt }, { setEncodingHint, sawUnambiguousKorean }] = await Promise.all([
       import('./vendor/constants.js'),
       import('./vendor/parser.js'),
       import('./vendor/nwctxt-writer.js'),
+      import('./vendor/reader.js'),
     ]);
     if (!version || !isValidVersion(version.code)) throw new NwcError('nwc-old-version', version?.label ?? null);
     try {
-      return { text: writeNWCTxt(parseNWC(body)), convertedFrom: version.label };
+      setEncodingHint(null);
+      let file = parseNWC(body);
+      // a Korean file: parse again so short syllables like 이/하 aren't read as Western letters ("ÀÌ")
+      if (sawUnambiguousKorean()) {
+        setEncodingHint('euc-kr');
+        file = parseNWC(body);
+      }
+      return { text: writeNWCTxt(file), convertedFrom: version.label };
     } catch {
       throw new NwcError('nwc-unknown', version.label);
+    } finally {
+      setEncodingHint(null);
     }
   }
   throw new NwcError('nwc-unknown');

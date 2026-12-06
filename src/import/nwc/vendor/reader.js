@@ -181,11 +181,27 @@ function isBlankWestern(bytes) {
   return true;
 }
 
+// Solomon local change: file-wide Korean hint. Strings are decoded one at a time, and a short
+// Korean syllable whose two EUC-KR bytes are both >= 0xC0 (이, 하, 지, ...) also passes as two
+// Western letters ("ÀÌ"). When another string in the same file is unambiguously Korean, the
+// caller re-parses with hint 'euc-kr' so those ambiguous strings decode as Korean.
+let _hint = null;
+let _koreanSeen = false;
+export function setEncodingHint(hint) {
+  _hint = hint;
+  _koreanSeen = false;
+}
+export function sawUnambiguousKorean() {
+  return _koreanSeen;
+}
+
 export function decodeString(bytes) {
   try {
     return _td_utf8.decode(bytes);
   } catch {
+    if (_hint === 'euc-kr' && looksLikeEUCKR(bytes)) return _td_euckr.decode(bytes);
     if (isBlankWestern(bytes) || looksLikeWestern(bytes)) return _td_w1252.decode(bytes);
+    if (looksLikeEUCKR(bytes)) _koreanSeen = true;
     if (looksLikeEUCKR(bytes)) return _td_euckr.decode(bytes);
     if (looksLikeShiftJIS(bytes)) return _td_sjis.decode(bytes);
     if (looksLikeGBK(bytes)) return _td_gbk.decode(bytes);
