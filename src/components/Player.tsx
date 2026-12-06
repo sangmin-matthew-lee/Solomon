@@ -154,6 +154,12 @@ export function Player({ model, xml, storageKey, header }: Props) {
     }
   };
 
+  const toStart = () => {
+    engine.stop();
+    engine.seek(0);
+    setSeekNonce((n) => n + 1);
+  };
+
   const togglePlay = async () => {
     if (engine.isPlaying) return engine.pause();
     try {
@@ -178,11 +184,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
             {state.playing ? '❚❚' : '▶'}
           </button>
           <button
-            onClick={() => {
-              engine.stop();
-              engine.seek(0);
-              setSeekNonce((n) => n + 1);
-            }}
+            onClick={toStart}
             aria-label={t('player.toStart')}
             title={t('player.toStart')}
           >
@@ -315,6 +317,9 @@ export function Player({ model, xml, storageKey, header }: Props) {
       {singOpen && (
         <SingAlong
           engine={engine}
+          xml={renderXml}
+          onTogglePlay={togglePlay}
+          onToStart={toStart}
           rs={rs}
           order={order}
           divisi={prefs.divisi}
@@ -330,7 +335,6 @@ export function Player({ model, xml, storageKey, header }: Props) {
           onClose={() => setSingOpen(false)}
         />
       )}
-      <div hidden={singOpen && view === 'lane'}>
       <ScoreView
         xml={renderXml}
         activeIds={state.activeIds}
@@ -343,7 +347,6 @@ export function Player({ model, xml, storageKey, header }: Props) {
           update({ loop: r });
         }}
       />
-      </div>
     </div>
   );
 }

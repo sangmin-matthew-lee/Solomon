@@ -76,6 +76,14 @@ export class SingRun {
     this.advance(Infinity, ticksPerSecond);
   }
 
+  /** Number of judged notes so far and the latest one (cheap, for per-frame effects). */
+  get judgedCount() {
+    return this.judgments.length;
+  }
+  get lastJudged(): RunNote | null {
+    return this.last;
+  }
+
   get done() {
     return this.next >= this.notes.length;
   }

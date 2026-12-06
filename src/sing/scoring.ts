@@ -97,8 +97,8 @@ export function scoreNote(targetMidis: number[], frames: Frame[], { startMs, dur
   return { judgment: judge(Math.abs(best!)), cents: best, missed: false };
 }
 
-/** 0-100 total from per-note judgments (equal weight); null before anything was scored. */
+/** 0-100 total from per-note judgments (equal weight), 2 decimals; null before anything was scored. */
 export function totalScore(judgments: Judgment[]): number | null {
   if (!judgments.length) return null;
-  return Math.round(judgments.reduce((s, j) => s + POINTS[j], 0) / judgments.length);
+  return Math.round((judgments.reduce((s, j) => s + POINTS[j], 0) / judgments.length) * 100) / 100;
 }

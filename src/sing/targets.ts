@@ -10,6 +10,10 @@ export interface SingTarget {
   /** sounding MIDI pitches (after the member's key); several = divisi "both", either counts */
   midis: number[];
   lyric: string;
+  /** the note that carries the syllable (the chord tone with the lyric, for chords) */
+  noteId: string;
+  /** verse shown for this pass (1-based) */
+  verse: number;
   /** play-order position */
   pos: number;
 }
@@ -40,10 +44,14 @@ export function buildTargets(tl: Timeline, rs: ResolvedScore, voiceId: string, s
     if (t) {
       if (!t.midis.includes(midi)) t.midis.push(midi);
       t.duration = Math.max(t.duration, n.duration);
-      if (!t.lyric) t.lyric = lyric; // the chord's syllable sits on one of its notes
+      if (!t.lyric && lyric) {
+        // the chord's syllable sits on one of its notes
+        t.lyric = lyric;
+        t.noteId = n.ids[0];
+      }
       continue;
     }
-    byStart.set(n.start, { start: n.start, duration: n.duration, midis: [midi], lyric, pos });
+    byStart.set(n.start, { start: n.start, duration: n.duration, midis: [midi], lyric, noteId: n.ids[0], verse, pos });
   }
   const out = [...byStart.values()].sort((a, b) => a.start - b.start);
   for (const t of out) t.midis.sort((a, b) => a - b);

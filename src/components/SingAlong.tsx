@@ -10,7 +10,9 @@ import { hzToMidi } from '../sing/pitch';
 import { SingRun, type RunSnapshot } from '../sing/run';
 import { isVoiced, JUDGMENT_COLORS, JUDGMENTS, type Frame } from '../sing/scoring';
 import { buildTargets } from '../sing/targets';
-import { PitchLane, type TrailPoint } from './PitchLane';
+import { buildLyricLines, syllabicMap } from '../sing/lyricLines';
+import type { TrailPoint } from './PitchLane';
+import { SingStage } from './SingStage';
 import type { MeasureRange } from './ScoreView';
 
 const DEVICE_KEY = 'solomon.sing.device';
@@ -31,6 +33,10 @@ const CARD_MS = 4000;
 
 interface Props {
   engine: PlaybackEngine;
+  /** the player's MusicXML (word breaks for the karaoke lines) */
+  xml: string;
+  onTogglePlay: () => void;
+  onToStart: () => void;
   rs: ResolvedScore;
   order: number[];
   divisi: Record<string, DivisiMode>;
@@ -50,7 +56,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function SingAlong({ engine, rs, order, divisi, semitones, loop, playing, seekNonce, defaultPart, view, setView, setOwnVoice, idleTick, onClose }: Props) {
+export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, divisi, semitones, loop, playing, seekNonce, defaultPart, view, setView, setOwnVoice, idleTick, onClose }: Props) {
   const { t } = useI18n();
   const vocal = useMemo(() => rs.voices.filter((v) => v.kind === 'vocal'), [rs]);
   const [partId, setPartId] = useState<string | undefined>(() => (vocal.find((v) => v.label === defaultPart) ?? vocal[0])?.id);
@@ -67,6 +73,8 @@ export function SingAlong({ engine, rs, order, divisi, semitones, loop, playing,
 
   const tl = useMemo(() => buildTimeline(rs, order, divisi), [rs, order, divisi]);
   const targets = useMemo(() => (partId ? buildTargets(tl, rs, partId, semitones) : []), [tl, rs, partId, semitones]);
+  const syllabic = useMemo(() => syllabicMap(new DOMParser().parseFromString(xml, 'application/xml')), [xml]);
+  const lines = useMemo(() => buildLyricLines(targets, syllabic), [targets, syllabic]);
   const loopTicks = useMemo(() => {
     if (!loop) return null;
     const s = loopSlice(order, loop.from, loop.to);
@@ -244,6 +252,35 @@ export function SingAlong({ engine, rs, order, divisi, semitones, loop, playing,
   };
 
   const last = snap?.last?.result?.judgment;
+  const exitStage = useCallback(() => setView('score'), [setView]);
+  const overlays = (
+    <>
+      {card && (
+        <div className="sing-card" role="status">
+          <strong>{t('sing.loopResult')}</strong> <ResultLine s={card} />
+        </div>
+      )}
+      {final && (
+        <div className="sing-result" role="dialog" aria-modal="true" aria-label={t('sing.result')}>
+          <div className="sing-result-box">
+            <h2>{t('sing.result')}</h2>
+            {final.judged ? (
+              <>
+                <p className="sing-total">{final.score?.toFixed(2)}</p>
+                <ResultLine s={final} />
+              </>
+            ) : (
+              <p>{t('sing.noneScored')}</p>
+            )}
+            <button className="primary" onClick={() => setFinal(null)}>
+              {t('sing.close')}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="sing-along">
       <div className="sing-controls">
@@ -264,14 +301,7 @@ export function SingAlong({ engine, rs, order, divisi, semitones, loop, playing,
             🎤 {mic === 'starting' ? t('sing.micStarting') : t('sing.micOn')}
           </button>
         )}
-        <span className="inline-group" role="group">
-          <button className={view === 'lane' ? 'selected' : ''} aria-pressed={view === 'lane'} onClick={() => setView('lane')}>
-            {t('sing.view.lane')}
-          </button>
-          <button className={view === 'score' ? 'selected' : ''} aria-pressed={view === 'score'} onClick={() => setView('score')}>
-            {t('sing.view.score')}
-          </button>
-        </span>
+        <button onClick={() => setView('lane')}>🎤 {t('sing.view.lane')}</button>
         <label className="inline">
           {t('sing.latency', { ms: device.latencyMs })}
           <input type="range" min={0} max={500} step={10} value={device.latencyMs} onChange={(e) => setDevice((d) => ({ ...d, latencyMs: Number(e.target.value) }))} />
@@ -292,49 +322,42 @@ export function SingAlong({ engine, rs, order, divisi, semitones, loop, playing,
       {calib === 'failed' && <p className="error">{t('sing.calibrateFailed')}</p>}
       {typeof calib === 'number' && <p className="muted">{t('sing.calibrated', { ms: calib })}</p>}
 
-      {mic === 'on' && (
-        <div className="sing-hud" aria-live="polite">
+      {mic === 'on' && view === 'score' && (
+        <div className="sing-topbar" aria-live="polite">
           <span>
-            {t('sing.score')} <strong>{snap?.score ?? '–'}</strong>
+            {t('sing.score')} <strong>{(snap?.score ?? 0).toFixed(2)}</strong>
+          </span>
+          <span key={snap?.judged} className="judgment" style={last ? { color: JUDGMENT_COLORS[last] } : undefined}>
+            {last ?? '—'}
           </span>
           <span>
             {t('sing.combo')} <strong>{snap?.combo ?? 0}</strong>
           </span>
-          {last && (
-            <span key={snap?.judged} className="judgment" style={{ color: JUDGMENT_COLORS[last] }}>
-              {last}
-            </span>
-          )}
+          <button onClick={() => setView('lane')}>{t('sing.view.lane')}</button>
         </div>
       )}
 
-      {view === 'lane' && (
-        <PitchLane engine={engine} targets={targets} runRef={runRef} trailRef={trailRef} strictOctave={device.strictOctave} idleTick={idleTick} />
-      )}
-
-      {card && (
-        <div className="sing-card" role="status">
-          <strong>{t('sing.loopResult')}</strong> <ResultLine s={card} />
-        </div>
-      )}
-
-      {final && (
-        <div className="sing-result" role="dialog" aria-modal="true" aria-label={t('sing.result')}>
-          <div className="sing-result-box">
-            <h2>{t('sing.result')}</h2>
-            {final.judged ? (
-              <>
-                <p className="sing-total">{final.score}</p>
-                <ResultLine s={final} />
-              </>
-            ) : (
-              <p>{t('sing.noneScored')}</p>
-            )}
-            <button className="primary" onClick={() => setFinal(null)}>
-              {t('sing.close')}
-            </button>
-          </div>
-        </div>
+      {view === 'lane' ? (
+        <SingStage
+          engine={engine}
+          targets={targets}
+          lines={lines}
+          runRef={runRef}
+          trailRef={trailRef}
+          strictOctave={device.strictOctave}
+          idleTick={idleTick}
+          snap={snap}
+          playing={playing}
+          micOn={mic === 'on'}
+          onTogglePlay={onTogglePlay}
+          onToStart={onToStart}
+          onMic={mic === 'on' ? stopMic : startMic}
+          onExit={exitStage}
+        >
+          {overlays}
+        </SingStage>
+      ) : (
+        overlays
       )}
     </div>
   );

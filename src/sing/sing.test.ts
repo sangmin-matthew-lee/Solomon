@@ -115,7 +115,7 @@ describe('scoreNote', () => {
 
   it('total is the average of note points', () => {
     expect(totalScore([])).toBeNull();
-    expect(totalScore(['PERFECT', 'GOOD', 'BAD'])).toBe(57);
+    expect(totalScore(['PERFECT', 'GOOD', 'BAD'])).toBe(56.67);
   });
 });
 
@@ -182,7 +182,7 @@ ${note('G', 5, 4, '<chord/><type>whole</type>')}
 describe('SingRun', async () => {
   const { SingRun } = await import('./run');
   const tps = 1000; // 1 tick = 1 ms
-  const target = (start: number, duration: number, midi = 69) => ({ start, duration, midis: [midi], lyric: '', pos: 0 });
+  const target = (start: number, duration: number, midi = 69) => ({ start, duration, midis: [midi], lyric: '', noteId: 'n', verse: 1, pos: 0 });
   const sing = (run: InstanceType<typeof SingRun>, from: number, to: number, midi: number) => {
     for (let t = from; t < to; t += 20) run.addFrame({ tick: t, midi, clarity: 0.95, rms: 0.2 });
   };
@@ -200,7 +200,7 @@ describe('SingRun', async () => {
     expect(s.counts).toEqual({ PERFECT: 1, GREAT: 1, GOOD: 1, NORMAL: 0, BAD: 1 });
     expect(s.maxCombo).toBe(2);
     expect(s.combo).toBe(1);
-    expect(s.score).toBe(Math.round((100 + 90 + 0 + 70) / 4));
+    expect(s.score).toBe(65);
     expect(run.done).toBe(true);
   });
 
@@ -215,5 +215,50 @@ describe('SingRun', async () => {
   it('only covers targets starting inside its range (a new run after seek or loop wrap)', () => {
     const run = new SingRun([target(0, 500), target(500, 500), target(1000, 500)], 500, 1000, false);
     expect(run.notes.map((n) => n.start)).toEqual([500]);
+  });
+});
+
+describe('karaoke lyric lines', async () => {
+  const { buildLyricLines, syllabicMap } = await import('./lyricLines');
+  let k = 0;
+  const t = (start: number, pos: number, lyric: string, duration = 10) => ({ start, duration, midis: [60], lyric, noteId: `n${k++}`, verse: 1, pos });
+  const text = (l: { parts: { text: string; sep: string }[] }) => l.parts.map((p) => p.text + p.sep).join('');
+
+  it('joins Hangul syllables (their hyphens do not mark words)', () => {
+    const ts = ['사', '랑', '이', '예', '오', '셨', '네'].map((s, i) => t(i * 10, 0, s));
+    const syl = new Map(ts.map((x, i) => [x.noteId, [['single', 'single', 'begin', 'end', 'single', 'single', 'single'][i]]]));
+    const [line] = buildLyricLines(ts, syl);
+    expect(text(line)).toBe('사랑이예오셨네');
+  });
+
+  it('uses normal spacing for Latin text', () => {
+    const ts = [t(0, 0, 'A'), t(10, 0, 'ma'), t(20, 0, 'zing'), t(30, 0, 'grace')];
+    const syl = new Map([[ts[0].noteId, ['single']], [ts[1].noteId, ['begin']], [ts[2].noteId, ['end']], [ts[3].noteId, ['single']]]);
+    expect(text(buildLyricLines(ts, syl)[0])).toBe('A mazing grace');
+  });
+
+  it('breaks at a rest and after two measures; drops lines without words; fills through melismas', () => {
+    // m1: a + melisma | rest | m2-m3: b c d (two measures) | m4: e f g | rest | m5: no words
+    const ts = [t(0, 0, 'a'), t(10, 0, ''), t(30, 1, 'b'), t(40, 1, 'c'), t(50, 2, 'd'), t(60, 3, 'e'), t(70, 3, 'f'), t(80, 3, 'g'), t(100, 4, '')];
+    const lines = buildLyricLines(ts, new Map());
+    expect(lines.map(text)).toEqual(['a', 'b c d', 'e f g']);
+    expect(lines[0].parts[0]).toMatchObject({ start: 0, end: 20 }); // melisma note 10-20 included
+    expect(lines[1]).toMatchObject({ start: 30, end: 60 });
+    expect(lines[1].parts.map((p) => [p.start, p.end])).toEqual([[30, 40], [40, 50], [50, 60]]);
+  });
+
+  it('keeps a short tail before a rest on the line instead of a lonely last syllable', () => {
+    // m1-m2: 오 셨 | m3: 네 (held), then a rest
+    const ts = [t(0, 0, '오'), t(10, 1, '셨'), t(20, 2, '네', 30), t(60, 3, '다')];
+    const lines = buildLyricLines(ts, new Map());
+    expect(lines.map(text)).toEqual(['오셨네', '다']);
+  });
+
+  it('reads syllabic per verse from the MusicXML', () => {
+    const doc = new DOMParser().parseFromString(
+      `<score-partwise><part><measure><note id="x"><lyric number="1"><syllabic>begin</syllabic><text>Gra</text></lyric><lyric number="2"><text>Lo</text></lyric></note></measure></part></score-partwise>`,
+      'application/xml',
+    );
+    expect(syllabicMap(doc).get('x')).toEqual(['begin', 'single']);
   });
 });

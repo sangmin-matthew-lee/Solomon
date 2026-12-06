@@ -38,17 +38,27 @@ test('sing along: consent text, mic, pitch lane, judgments, back to the score', 
   await member.getByRole('button', { name: /마이크 켜기|Turn on mic/ }).click();
   await expect(member.getByRole('button', { name: /마이크 끄기|Turn off mic/ })).toBeVisible({ timeout: 15000 });
 
-  await member.getByRole('button', { name: /음정 보기|Pitch view/ }).click();
-  await expect(member.locator('canvas.pitch-lane')).toBeVisible();
-  await expect(member.locator('.score-host')).toBeHidden();
+  // pitch view = full-screen stage with HUD, lane and karaoke lines
+  await member.locator('.sing-controls').getByRole('button', { name: /음정 보기|Pitch view/ }).click();
+  const stage = member.locator('.sing-stage');
+  await expect(stage).toBeVisible();
+  await expect(stage.locator('canvas.pitch-lane')).toBeVisible();
+  await expect(stage.locator('.karaoke-line')).toHaveCount(2);
+  await expect(stage.locator('.k-syl').first()).not.toBeEmpty();
+  await stage.getByRole('button', { name: /재생|Play/ }).click();
+  // the steady tone is judged note by note; score has 2 decimals
+  await expect(stage.locator('.stage-current')).toHaveText(/PERFECT|GREAT|GOOD|NORMAL|BAD/, { timeout: 30000 });
+  await expect(stage.locator('.stage-score-value')).toHaveText(/^\d+\.\d\d$/);
+  await expect(stage.locator('.stage-row .lit')).toHaveCount(1);
 
-  await member.getByRole('button', { name: /재생|Play/ }).first().click();
-  // the steady tone is judged note by note
-  await expect(member.locator('.sing-hud .judgment')).toBeVisible({ timeout: 30000 });
-  await expect(member.locator('.sing-hud strong').first()).toHaveText(/^\d+$/);
-
-  await member.getByRole('button', { name: /악보 보기|Score view/ }).click();
+  // Esc back to the score: the slim top bar keeps the score visible while the page scrolls
+  await member.keyboard.press('Escape');
+  await expect(stage).toHaveCount(0);
   await expect(member.locator('.score-host')).toBeVisible();
+  await member.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(member.locator('.sing-topbar')).toBeInViewport();
+  await expect(member.locator('.sing-topbar strong').first()).toHaveText(/^\d+\.\d\d$/);
+  await member.evaluate(() => window.scrollTo(0, 0));
   await member.getByRole('button', { name: /^닫기$|^Close$/ }).click();
   await expect(member.locator('.sing-along')).toHaveCount(0);
   expect(errors).toEqual([]);
