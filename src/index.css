@@ -728,3 +728,97 @@ body:not(.printing) .print-root:has(.print-status) {
   align-items: center;
   margin-right: 0.75rem;
 }
+
+/* Sing Along ------------------------------------------------------------------------------ */
+.sing-along {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.sing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.sing-along p {
+  margin: 6px 0;
+}
+.sing-along .notice {
+  color: var(--accent);
+  font-weight: 600;
+}
+.sing-hud {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 1.05rem;
+  margin: 4px 0;
+}
+.sing-hud strong {
+  font-size: 1.4rem;
+}
+.sing-hud .judgment {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  animation: sing-pop 0.35s ease-out;
+}
+@keyframes sing-pop {
+  from {
+    transform: scale(1.35);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+canvas.pitch-lane {
+  display: block;
+  width: 100%;
+  height: 240px;
+  border-radius: 6px;
+  background: #f4f5f8;
+}
+.sing-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.sing-card {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.sing-result {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.sing-result-box {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 20px 28px;
+  min-width: min(360px, 90vw);
+  text-align: center;
+}
+.sing-result-box .sing-counts {
+  justify-content: center;
+  margin-bottom: 16px;
+}
+.sing-total {
+  font-size: 3rem;
+  font-weight: 800;
+  margin: 4px 0 8px;
+}

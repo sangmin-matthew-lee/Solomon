@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { StoredModel } from '../data/api';
 import { useI18n } from '../i18n';
 import { resolveScore } from '../model/voices';
@@ -11,6 +11,7 @@ import { keyName } from '../model/pitch';
 import { personalTranspose } from '../model/personalKey';
 import { ScoreView, type MeasureRange } from './ScoreView';
 import { PrintScore } from './PrintScore';
+import { SingAlong } from './SingAlong';
 
 const KEYS = Array.from({ length: 15 }, (_, i) => i - 7);
 
@@ -69,14 +70,26 @@ export function Player({ model, xml, storageKey, header }: Props) {
   useEffect(() => () => engine.dispose(), [engine]);
 
   const bpm = (settings.tempo * prefs.tempoPct) / 100;
+  const semitones = semitoneShift(score.originalKeyFifths, transpose);
   useEffect(() => {
-    engine.setSemitones(semitoneShift(score.originalKeyFifths, transpose));
+    engine.setSemitones(semitones);
     engine.setScore(rs, order);
-  }, [engine, rs, order, score.originalKeyFifths, transpose]);
+  }, [engine, rs, order, semitones]);
   useEffect(() => engine.setVocalSound(prefs.vocalSound), [engine, prefs.vocalSound]);
   useEffect(() => engine.setMetronome(prefs.metronome), [engine, prefs.metronome]);
   useEffect(() => engine.setCountIn(prefs.countIn), [engine, prefs.countIn]);
-  useEffect(() => engine.setMixer(prefs.mixer), [engine, prefs.mixer, rs]);
+  // Sing Along lowers the singer's own part while the mic is on; not saved in prefs
+  const [own, setOwn] = useState<{ id: string; volume: number } | null>(null);
+  const setOwnVoice = useCallback((id: string | null) => setOwn((o) => (id === null ? null : o?.id === id ? o : { id, volume: PRESET_LOW })), []);
+  const mixer = useMemo(() => {
+    if (!own) return prefs.mixer;
+    const c = prefs.mixer[own.id] ?? { volume: 1, mute: false, solo: false };
+    return { ...prefs.mixer, [own.id]: { ...c, volume: own.volume } };
+  }, [prefs.mixer, own]);
+  useEffect(() => engine.setMixer(mixer), [engine, mixer, rs]);
+  const [singOpen, setSingOpen] = useState(false);
+  const [view, setView] = useState<'score' | 'lane'>('score');
+  const [seekNonce, setSeekNonce] = useState(0);
   useEffect(() => engine.setDivisi(prefs.divisi), [engine, prefs.divisi, rs]);
   useEffect(() => engine.setTempo(bpm), [engine, bpm]);
   useEffect(() => engine.setLoop(prefs.loop), [engine, prefs.loop, rs]);
@@ -104,9 +117,18 @@ export function Player({ model, xml, storageKey, header }: Props) {
     return out;
   }, [score, rs]);
 
-  const channel = (id: string): MixerChannel => prefs.mixer[id] ?? { volume: 1, mute: false, solo: false };
-  const setChannel = (id: string, c: Partial<MixerChannel>) =>
-    update({ mixer: { ...prefs.mixer, [id]: { ...channel(id), ...c } }, myPart: c.volume !== undefined ? null : prefs.myPart });
+  const channel = (id: string): MixerChannel => mixer[id] ?? { volume: 1, mute: false, solo: false };
+  const setChannel = (id: string, c: Partial<MixerChannel>) => {
+    // while singing, the own part's volume slider moves the temporary level, not the saved one
+    if (own?.id === id && c.volume !== undefined) {
+      setOwn({ id, volume: c.volume });
+      c = { ...c };
+      delete c.volume;
+      if (!Object.keys(c).length) return;
+    }
+    const saved = prefs.mixer[id] ?? { volume: 1, mute: false, solo: false };
+    update({ mixer: { ...prefs.mixer, [id]: { ...saved, ...c } }, myPart: c.volume !== undefined ? null : prefs.myPart });
+  };
 
   const applyPreset = (label: string | null) => {
     const mixer: Record<string, MixerChannel> = {};
@@ -126,7 +148,10 @@ export function Player({ model, xml, storageKey, header }: Props) {
     // seek: the next time this measure is played from the current position, else its first time
     const after = order.findIndex((x, i) => x === m && i >= state.pos);
     const pos = after >= 0 ? after : order.indexOf(m);
-    if (pos >= 0) engine.seek(pos);
+    if (pos >= 0) {
+      engine.seek(pos);
+      setSeekNonce((n) => n + 1);
+    }
   };
 
   const togglePlay = async () => {
@@ -156,6 +181,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
             onClick={() => {
               engine.stop();
               engine.seek(0);
+              setSeekNonce((n) => n + 1);
             }}
             aria-label={t('player.toStart')}
             title={t('player.toStart')}
@@ -206,6 +232,9 @@ export function Player({ model, xml, storageKey, header }: Props) {
             </select>
           </label>
           <button onClick={() => setPrinting(true)}>🖨 {t('print.button')}</button>
+          <button className={singOpen ? 'selected' : ''} aria-pressed={singOpen} onClick={() => setSingOpen((o) => !o)}>
+            🎤 {t('sing.button')}
+          </button>
         </div>
 
         <div className="presets" role="group" aria-label={t('player.myPart')}>
@@ -283,6 +312,25 @@ export function Player({ model, xml, storageKey, header }: Props) {
       </div>
 
       {printing && <PrintScore xml={renderXml} title={score.title} onDone={() => setPrinting(false)} />}
+      {singOpen && (
+        <SingAlong
+          engine={engine}
+          rs={rs}
+          order={order}
+          divisi={prefs.divisi}
+          semitones={semitones}
+          loop={prefs.loop}
+          playing={state.playing}
+          seekNonce={seekNonce}
+          defaultPart={prefs.myPart}
+          view={view}
+          setView={setView}
+          setOwnVoice={setOwnVoice}
+          idleTick={engine.timeline?.posStart[state.pos] ?? 0}
+          onClose={() => setSingOpen(false)}
+        />
+      )}
+      <div hidden={singOpen && view === 'lane'}>
       <ScoreView
         xml={renderXml}
         activeIds={state.activeIds}
@@ -295,6 +343,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
           update({ loop: r });
         }}
       />
+      </div>
     </div>
   );
 }

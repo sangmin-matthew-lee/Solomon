@@ -26,6 +26,19 @@ interface Segment {
   time: number; // AudioContext time at that tick
 }
 
+/** Timing history for mapping AudioContext times back to song ticks (Sing Along mic frames). */
+export interface ClockEntry {
+  tick: number;
+  time: number;
+  /** ticks per second from this entry on */
+  tps: number;
+  /** start: play/seek/tempo/loop restart; wrap: a loop pass begins again; stop: silent from here */
+  kind: 'start' | 'wrap' | 'stop';
+  /** increasing id, so readers can tell which entries they have seen */
+  seq: number;
+}
+const CLOCK_HISTORY = 200;
+
 /**
  * Schedules model notes into per-voice samplers. Each voice has its own GainNode so volume,
  * mute and solo act per voice (the mixing unit), not per staff.
@@ -147,14 +160,9 @@ export class PlaybackEngine {
     const token = ++this.startToken;
     this.starting = true;
     try {
-      if (!this.ctx) {
-        // iOS/iPadOS Safari mutes Web Audio in silent mode unless the page declares media playback (Safari 17+).
-        const session = (navigator as { audioSession?: { type: string } }).audioSession;
-        if (session) session.type = 'playback';
-        this.ctx = new AudioContext();
-      }
+      const ctx = this.getContext();
       // Safari can also report 'interrupted' (e.g. after a call or switching apps)
-      if (this.ctx.state !== 'running') await this.ctx.resume();
+      if (ctx.state !== 'running') await ctx.resume();
       await this.ensureInstruments();
     } finally {
       this.starting = false;
@@ -172,6 +180,54 @@ export class PlaybackEngine {
       if (this.playing) this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
+  }
+
+  /** The engine's AudioContext (created on first use). Sing Along attaches the mic to it so both share one clock. */
+  getContext(): AudioContext {
+    if (!this.ctx) {
+      // iOS/iPadOS Safari mutes Web Audio in silent mode unless the page declares media playback (Safari 17+);
+      // while Sing Along has the mic open it is 'play-and-record' instead, which must be kept.
+      const session = (navigator as { audioSession?: { type: string } }).audioSession;
+      if (session && session.type !== 'play-and-record') session.type = 'playback';
+      this.ctx = new AudioContext();
+    }
+    return this.ctx;
+  }
+
+  get timeline(): Timeline | null {
+    return this.tl;
+  }
+
+  /** Current ticks per second (tempo × resolution). */
+  get tps(): number {
+    return this.ticksPerSecond();
+  }
+
+  /** Recent timing entries, oldest first (read-only view). */
+  get clockLog(): readonly ClockEntry[] {
+    return this.clock;
+  }
+
+  /** Song tick that was sounding at AudioContext time `time`, or null when nothing was playing then. */
+  tickAt(time: number): number | null {
+    for (let i = this.clock.length - 1; i >= 0; i--) {
+      const e = this.clock[i];
+      if (e.time > time) continue;
+      return e.kind === 'stop' ? null : e.tick + (time - e.time) * e.tps;
+    }
+    return null;
+  }
+
+  /** Playhead tick now (paused position when not playing). */
+  get position(): number {
+    return this.currentTick();
+  }
+
+  private clock: ClockEntry[] = [];
+  private clockSeq = 0;
+  private logClock(e: Omit<ClockEntry, 'seq'>) {
+    this.clock.push({ ...e, seq: ++this.clockSeq });
+    if (this.clock.length > CLOCK_HISTORY) this.clock.splice(0, this.clock.length - CLOCK_HISTORY);
   }
 
   pause() {
@@ -296,6 +352,7 @@ export class PlaybackEngine {
   }
 
   private halt() {
+    if (this.playing && this.ctx) this.logClock({ tick: this.currentTick(), time: this.ctx.currentTime, tps: this.ticksPerSecond(), kind: 'stop' });
     this.startToken++;
     this.playing = false;
     if (this.timer) clearInterval(this.timer);
@@ -319,6 +376,7 @@ export class PlaybackEngine {
       for (let i = 0; i < n; i++) this.click(this.segment.time + (i * len) / tps, i === 0);
       this.segment.time += (n * len) / tps;
     }
+    this.logClock({ tick, time: this.segment.time, tps: this.ticksPerSecond(), kind: 'start' });
     this.nextIndex = firstNoteFrom(this.tl.notes, tick);
     this.nextBeat = firstFrom(this.tl.beats, tick);
     // notes already sounding at `tick` (started before it) restart from here
@@ -356,6 +414,7 @@ export class PlaybackEngine {
         // wrap the loop: new segment starts at loop start exactly when the loop ends
         this.prevSegment = this.segment;
         this.segment = { tick: r.start, time: endTime };
+        this.logClock({ tick: r.start, time: endTime, tps, kind: 'wrap' });
         this.nextIndex = firstNoteFrom(notes, r.start);
         this.nextBeat = firstFrom(this.tl.beats, r.start);
       } else if (this.ctx.currentTime >= endTime) {
