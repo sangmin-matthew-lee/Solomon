@@ -848,7 +848,11 @@ class Converter {
               this.measure.rightRepeat = true;
             } else if (v === 'SectionOpen') next.leftBarType = 'heavy-light';
             else if (v === 'SectionClose') this.measure.rightBarType = 'light-heavy';
-          } else if (f.startsWith('Repeat')) this.measure.repeatTimes = v;
+          } else if (f.startsWith('Repeat')) {
+            // NWC uses the repeat count only on local repeats; a master repeat (with 1st/2nd endings)
+            // always plays twice. Old binary files (e.g. 1.70) store 1 there, which would skip it.
+            if (!fields.some((x) => after(x) === 'MasterRepeatClose' && x.startsWith('Style'))) this.measure.repeatTimes = v;
+          }
         }
         this.measure = next;
         break;

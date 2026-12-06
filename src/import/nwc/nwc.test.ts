@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMusicXml } from '../parseMusicXml';
 import { nwctxtToMusicXml } from './nwc2musicxml';
 import { NwcError, readNwc } from './nwcFile';
+import { playOrder } from '../../playback/form';
 
 const DIR = path.resolve(__dirname, '../../../fixtures/nwc2musicxml');
 const files = fs.readdirSync(DIR);
@@ -104,5 +105,51 @@ describe('Korean NWCTXT', () => {
     const head = new TextEncoder().encode('!NoteWorthyComposer(2.75)\n|Lyric1|Text:"');
     const bytes = new Uint8Array([...head, 0xb0, 0xa1, 0x22, 0x0a]);
     expect((await readNwc(bytes)).text).toContain('가');
+  });
+});
+
+describe('repeat count', () => {
+  const song = (close: string) => `!NoteWorthyComposer(2.75)
+|AddStaff|Name:"Sop"
+|Clef|Type:Treble
+|TimeSig|Signature:4/4
+|Note|Dur:Whole|Pos:0
+|Bar|Style:MasterRepeatOpen
+|Note|Dur:Whole|Pos:1
+|Bar
+|Ending|Endings:1
+|Note|Dur:Whole|Pos:2
+|Bar|${close}
+|Ending|Endings:2
+|Note|Dur:Whole|Pos:3
+|Bar
+!NoteWorthyComposer-End
+`;
+  const order = (close: string) => {
+    const xml = nwctxtToMusicXml(song(close));
+    const s = parseMusicXml(xml).score;
+    return { xml, order: playOrder(s.measures) };
+  };
+  it('a master repeat close saying "1" (old binary files) still repeats, without "Play 1 times"', () => {
+    const r = order('Style:MasterRepeatClose|Repeat:1');
+    expect(r.order.slice(0, 5)).toEqual([0, 1, 2, 1, 3]);
+    expect(r.xml).not.toContain('Play 1 times');
+  });
+  it('honours a local repeat count of 1 (plays once, as NoteWorthy does)', () => {
+    expect(order('Style:LocalRepeatClose|Repeat:1').order.slice(0, 3)).toEqual([0, 1, 2]);
+  });
+  it('keeps an explicit count of 3', () => {
+    const xml = nwctxtToMusicXml(`!NoteWorthyComposer(2.75)
+|AddStaff|Name:"Sop"
+|Clef|Type:Treble
+|TimeSig|Signature:4/4
+|Bar|Style:LocalRepeatOpen
+|Note|Dur:Whole|Pos:1
+|Bar|Style:LocalRepeatClose|Repeat:3
+|Note|Dur:Whole|Pos:3
+|Bar
+!NoteWorthyComposer-End
+`);
+    expect(playOrder(parseMusicXml(xml).score.measures).slice(0, 4)).toEqual([0, 0, 0, 1]);
   });
 });
