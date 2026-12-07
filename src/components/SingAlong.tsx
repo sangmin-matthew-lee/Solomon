@@ -74,7 +74,8 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, div
   const tl = useMemo(() => buildTimeline(rs, order, divisi), [rs, order, divisi]);
   const targets = useMemo(() => (partId ? buildTargets(tl, rs, partId, semitones) : []), [tl, rs, partId, semitones]);
   const syllabic = useMemo(() => syllabicMap(new DOMParser().parseFromString(xml, 'application/xml')), [xml]);
-  const lines = useMemo(() => buildLyricLines(targets, syllabic), [targets, syllabic]);
+  const breaks = rs.settings.karaokeBreaks;
+  const lines = useMemo(() => buildLyricLines(targets, syllabic, rs.score.ticksPerQuarter, breaks), [targets, syllabic, rs.score.ticksPerQuarter, breaks]);
   const loopTicks = useMemo(() => {
     if (!loop) return null;
     const s = loopSlice(order, loop.from, loop.to);

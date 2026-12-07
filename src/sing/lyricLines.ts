@@ -3,10 +3,15 @@
 import { kid, kids } from '../edit/measure';
 import type { SingTarget } from './targets';
 
-/** A line covers at most this many measures (play-order positions)... */
-export const LINE_MEASURES = 2;
-/** ...unless the remainder up to the next rest is this short: then it stays on the line ("오셨 | 네" → "오셨네"). */
-export const SHORT_TAIL = 2;
+/** A phrase ends after a syllable held this many beats or longer (melisma included), or at a rest. */
+export const HELD_BEATS = 2;
+/** Lines hold up to this many phrases and syllables; a phrase is cut after this many syllables. */
+export const PHRASES_PER_LINE = 2;
+export const MAX_LINE_SYLLABLES = 14;
+export const MAX_PHRASE_SYLLABLES = 12;
+
+/** Leader overrides per syllable note id: start a new line here, or keep it on the previous line. */
+export type KaraokeBreaks = Record<string, 'break' | 'join'>;
 
 export interface LyricPart {
   text: string;
@@ -52,45 +57,72 @@ function separator(text: string, syllabic: string, next: string): string {
   return syllabic === 'begin' || syllabic === 'middle' ? '' : ' ';
 }
 
-/** Break at a rest or after LINE_MEASURES measures, whichever comes first; lines without words are dropped. */
-export function buildLyricLines(targets: SingTarget[], syllabic: Map<string, string[]>): LyricLine[] {
-  const groups: SingTarget[][] = [];
-  let cur: SingTarget[] = [];
-  for (const t of targets) {
-    const prev = cur[cur.length - 1];
-    if (prev && (t.start > prev.start + prev.duration || t.pos >= cur[0].pos + LINE_MEASURES)) {
-      groups.push(cur);
-      cur = [];
+/**
+ * Karaoke lines from one voice's targets. Korean lyrics carry no word information, so lines are
+ * built from phrases: a phrase ends after a held syllable or at a rest, and up to
+ * PHRASES_PER_LINE phrases share a line with a space between them. The leader's `breaks` force a
+ * line start ('break') or remove an automatic boundary ('join'). Lines without words are dropped.
+ */
+export function buildLyricLines(targets: SingTarget[], syllabic: Map<string, string[]>, ticksPerQuarter: number, breaks: KaraokeBreaks = {}): LyricLine[] {
+  const sung: number[] = [];
+  targets.forEach((t, i) => t.lyric.trim() && sung.push(i));
+  if (!sung.length) return [];
+  /** end of a syllable: its note plus any melisma notes, up to the next syllable */
+  const endOf = (k: number) => {
+    const stop = sung[k + 1] ?? targets.length;
+    let end = targets[sung[k]].start;
+    for (let i = sung[k]; i < stop; i++) end = Math.max(end, targets[i].start + targets[i].duration);
+    return end;
+  };
+  /** a rest somewhere between syllable k and the next one */
+  const restAfter = (k: number) => {
+    const stop = sung[k + 1] ?? targets.length;
+    for (let i = sung[k]; i < stop - 1; i++) if (targets[i + 1].start > targets[i].start + targets[i].duration) return true;
+    return stop < targets.length && targets[stop].start > endOf(k);
+  };
+
+  // phrases: lists of syllable indexes (into `sung`), with a forced line start flag
+  const phrases: { ks: number[]; hard: boolean }[] = [];
+  for (let k = 0; k < sung.length; k++) {
+    const t = targets[sung[k]];
+    const mark = breaks[t.noteId];
+    const cur = phrases[phrases.length - 1];
+    let boundary = !cur;
+    if (cur && mark !== 'join') {
+      const prev = k - 1;
+      const held = t.start - targets[sung[prev]].start >= HELD_BEATS * ticksPerQuarter;
+      boundary = mark === 'break' || held || restAfter(prev) || cur.ks.length >= MAX_PHRASE_SYLLABLES;
     }
-    cur.push(t);
-  }
-  if (cur.length) groups.push(cur);
-  // a short tail cut off by the measure limit (no rest before it) joins the previous line
-  for (let i = groups.length - 1; i > 0; i--) {
-    const prev = groups[i - 1];
-    const last = prev[prev.length - 1];
-    const tail = groups[i];
-    const words = tail.filter((t) => t.lyric.trim()).length;
-    const continues = tail[0].start === last.start + last.duration;
-    const endsAtRest = !groups[i + 1] || groups[i + 1][0].start > tail[tail.length - 1].start + tail[tail.length - 1].duration;
-    if (continues && endsAtRest && words <= SHORT_TAIL) {
-      groups[i - 1] = prev.concat(tail);
-      groups.splice(i, 1);
-    }
+    if (boundary) phrases.push({ ks: [k], hard: mark === 'break' });
+    else cur!.ks.push(k);
   }
 
+  // pack phrases into lines
   const lines: LyricLine[] = [];
-  for (const g of groups) {
-    const end = g[g.length - 1].start + g[g.length - 1].duration;
-    const sung = g.filter((t) => t.lyric.trim());
-    if (!sung.length) continue;
-    const parts = sung.map((t, i): LyricPart => {
-      const next = sung[i + 1];
-      const text = t.lyric.trim();
-      const syl = syllabic.get(t.noteId)?.[t.verse - 1] ?? 'single';
-      return { text, sep: next ? separator(text, syl, next.lyric.trim()) : '', start: t.start, end: next ? next.start : end };
-    });
-    lines.push({ start: g[0].start, end, parts });
+  let line: { phrases: number[][] } | null = null;
+  const flush = () => {
+    if (!line) return;
+    const parts: LyricPart[] = [];
+    line.phrases.forEach((ks, pi) =>
+      ks.forEach((k, i) => {
+        const t = targets[sung[k]];
+        const text = t.lyric.trim();
+        const lastOfLine = pi === line!.phrases.length - 1 && i === ks.length - 1;
+        const nextText = i < ks.length - 1 ? targets[sung[ks[i + 1]]].lyric.trim() : null;
+        const syl = syllabic.get(t.noteId)?.[t.verse - 1] ?? 'single';
+        const sep = lastOfLine ? '' : nextText === null ? ' ' : separator(text, syl, nextText);
+        parts.push({ text, sep, start: t.start, end: lastOfLine || nextText === null ? endOf(k) : targets[sung[k + 1]].start });
+      }),
+    );
+    lines.push({ start: parts[0].start, end: parts[parts.length - 1].end, parts });
+    line = null;
+  };
+  for (const ph of phrases) {
+    const count = line ? line.phrases.reduce((n, p) => n + p.length, 0) : 0;
+    if (line && (ph.hard || line.phrases.length >= PHRASES_PER_LINE || count + ph.ks.length > MAX_LINE_SYLLABLES)) flush();
+    if (!line) line = { phrases: [] };
+    line.phrases.push(ph.ks);
   }
+  flush();
   return lines;
 }

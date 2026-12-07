@@ -44,13 +44,16 @@ interface Props {
   pdf: { data: ArrayBuffer | null; busy: boolean; onUpload: (f: File) => void; onRemove: () => void };
   /** open in input mode at the first measure (new songs) */
   startInInput?: boolean;
+  /** Sing Along karaoke line overrides (song setting), keyed by syllable note id */
+  karaokeBreaks?: Record<string, 'break' | 'join'>;
+  onKaraokeBreak?: (noteId: string, value: 'break' | 'join' | null) => void;
 }
 
 type Mode = 'select' | 'input' | 'lyrics' | 'chords';
 const DURATION_KEYS: Record<string, number> = { '3': 0.25, '4': 0.5, '5': 1, '6': 2, '7': 4 };
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 
-export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canRedo, proof, onToggleProof, pdf, startInInput }: Props) {
+export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canRedo, proof, onToggleProof, pdf, startInInput, karaokeBreaks, onKaraokeBreak }: Props) {
   const { t } = useI18n();
   const [mode, setMode] = useState<Mode>(startInInput ? 'input' : 'select');
   const [selected, setSelected] = useState<string | null>(null);
@@ -439,6 +442,19 @@ export function NoteEditor({ xml, score, tempo, apply, undo, redo, canUndo, canR
             <button onClick={() => shift('later')} title={t('edit.shift.laterHint')}>
               {t('edit.shift.later')} →
             </button>
+            {onKaraokeBreak && selected && (
+              <label className="inline" title={t('edit.karaoke.hint')}>
+                🎤 {t('edit.karaoke')}
+                <select
+                  value={karaokeBreaks?.[selected] ?? ''}
+                  onChange={(e) => onKaraokeBreak(selected, (e.target.value || null) as 'break' | 'join' | null)}
+                >
+                  <option value="">{t('edit.karaoke.auto')}</option>
+                  <option value="break">{t('edit.karaoke.break')}</option>
+                  <option value="join">{t('edit.karaoke.join')}</option>
+                </select>
+              </label>
+            )}
           </span>
         )}
         <span className="group">

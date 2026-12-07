@@ -323,6 +323,13 @@ export function EditorPage() {
             onToggleProof={toggleProof}
             pdf={pdfProps}
             startInInput={params.get('input') === '1'}
+            karaokeBreaks={model.settings.karaokeBreaks}
+            onKaraokeBreak={(noteId, value) => {
+              const next = { ...model.settings.karaokeBreaks };
+              if (value) next[noteId] = value;
+              else delete next[noteId];
+              onSettings({ ...model.settings, karaokeBreaks: next });
+            }}
           />
         )}
         {tab === 'voices' && previewXml && <VoiceAssignment model={model} xml={previewXml} onChange={onSettings} />}

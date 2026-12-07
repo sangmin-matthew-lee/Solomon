@@ -118,6 +118,8 @@ export interface ScoreSettings {
   voiceLabels: Record<string, string>;
   /** noteId -> voice ids, overriding the automatic assignment. */
   assignments: Record<string, string[]>;
+  /** Sing Along karaoke lines: leader overrides per syllable note id (absent in older songs). */
+  karaokeBreaks?: Record<string, 'break' | 'join'>;
 }
 
 /** Result of applying settings to a score: what the player and editor consume. */

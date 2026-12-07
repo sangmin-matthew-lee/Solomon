@@ -220,38 +220,60 @@ describe('SingRun', async () => {
 
 describe('karaoke lyric lines', async () => {
   const { buildLyricLines, syllabicMap } = await import('./lyricLines');
+  const q = 10; // ticks per quarter
   let k = 0;
-  const t = (start: number, pos: number, lyric: string, duration = 10) => ({ start, duration, midis: [60], lyric, noteId: `n${k++}`, verse: 1, pos });
+  const t = (start: number, lyric: string, duration = q) => ({ start, duration, midis: [60], lyric, noteId: `n${k++}`, verse: 1, pos: 0 });
   const text = (l: { parts: { text: string; sep: string }[] }) => l.parts.map((p) => p.text + p.sep).join('');
+  /** consecutive quarter notes; '=' after a syllable holds it a half note (2 beats) */
+  const seq = (s: string, from = 0) => {
+    let at = from;
+    return s.split(' ').map((w) => {
+      const held = w.endsWith('=');
+      const n = t(at, w.replace('=', ''), held ? 2 * q : q);
+      at += n.duration;
+      return n;
+    });
+  };
 
-  it('joins Hangul syllables (their hyphens do not mark words)', () => {
-    const ts = ['사', '랑', '이', '예', '오', '셨', '네'].map((s, i) => t(i * 10, 0, s));
-    const syl = new Map(ts.map((x, i) => [x.noteId, [['single', 'single', 'begin', 'end', 'single', 'single', 'single'][i]]]));
-    const [line] = buildLyricLines(ts, syl);
-    expect(text(line)).toBe('사랑이예오셨네');
+  it('phrases end after held syllables; two phrases per line, Hangul joined inside a phrase', () => {
+    const ts = seq('목 자 로= 오 신 주 예 수= 우 리 를= 인 도 하 네=');
+    expect(buildLyricLines(ts, new Map(), q).map(text)).toEqual(['목자로 오신주예수', '우리를 인도하네']);
+  });
+
+  it('a rest ends a phrase', () => {
+    const ts = [...seq('주 님 의'), ...seq('인 자 하 심', 50)];
+    expect(buildLyricLines(ts, new Map(), q).map(text)).toEqual(['주님의 인자하심']);
+    const three = [...seq('가 나'), ...seq('다 라', 30), ...seq('마 바', 60)];
+    expect(buildLyricLines(three, new Map(), q).map(text)).toEqual(['가나 다라', '마바']);
+  });
+
+  it('the leader can force a new line or keep a syllable on the previous line', () => {
+    const ts = seq('목 자 로= 오 신 주 예 수= 우 리 를= 인 도 하 네=');
+    const breaks = { [ts[3].noteId]: 'break' as const, [ts[8].noteId]: 'join' as const };
+    expect(buildLyricLines(ts, new Map(), q, breaks).map(text)).toEqual(['목자로', '오신주예수우리를 인도하네']);
+  });
+
+  it('cuts very long phrases', () => {
+    const ts = seq(Array.from({ length: 20 }, () => '가').join(' '));
+    expect(buildLyricLines(ts, new Map(), q).map((l) => l.parts.length)).toEqual([12, 8]);
   });
 
   it('uses normal spacing for Latin text', () => {
-    const ts = [t(0, 0, 'A'), t(10, 0, 'ma'), t(20, 0, 'zing'), t(30, 0, 'grace')];
+    const ts = [t(0, 'A'), t(10, 'ma'), t(20, 'zing'), t(30, 'grace')];
     const syl = new Map([[ts[0].noteId, ['single']], [ts[1].noteId, ['begin']], [ts[2].noteId, ['end']], [ts[3].noteId, ['single']]]);
-    expect(text(buildLyricLines(ts, syl)[0])).toBe('A mazing grace');
+    expect(text(buildLyricLines(ts, syl, q)[0])).toBe('A mazing grace');
   });
 
-  it('breaks at a rest and after two measures; drops lines without words; fills through melismas', () => {
-    // m1: a + melisma | rest | m2-m3: b c d (two measures) | m4: e f g | rest | m5: no words
-    const ts = [t(0, 0, 'a'), t(10, 0, ''), t(30, 1, 'b'), t(40, 1, 'c'), t(50, 2, 'd'), t(60, 3, 'e'), t(70, 3, 'f'), t(80, 3, 'g'), t(100, 4, '')];
-    const lines = buildLyricLines(ts, new Map());
-    expect(lines.map(text)).toEqual(['a', 'b c d', 'e f g']);
-    expect(lines[0].parts[0]).toMatchObject({ start: 0, end: 20 }); // melisma note 10-20 included
-    expect(lines[1]).toMatchObject({ start: 30, end: 60 });
-    expect(lines[1].parts.map((p) => [p.start, p.end])).toEqual([[30, 40], [40, 50], [50, 60]]);
+  it('fills each syllable through its melisma and ends a phrase at its held note', () => {
+    // 가 (melisma: quarter + eighth) 나= | 다
+    const ts = [t(0, '가'), t(10, '', 5), t(15, '나', 20), t(35, '다')];
+    const [line] = buildLyricLines(ts, new Map(), q);
+    expect(text(line)).toBe('가나 다');
+    expect(line.parts.map((p) => [p.start, p.end])).toEqual([[0, 15], [15, 35], [35, 45]]);
   });
 
-  it('keeps a short tail before a rest on the line instead of a lonely last syllable', () => {
-    // m1-m2: 오 셨 | m3: 네 (held), then a rest
-    const ts = [t(0, 0, '오'), t(10, 1, '셨'), t(20, 2, '네', 30), t(60, 3, '다')];
-    const lines = buildLyricLines(ts, new Map());
-    expect(lines.map(text)).toEqual(['오셨네', '다']);
+  it('drops lines without words', () => {
+    expect(buildLyricLines([t(0, ''), t(10, '')], new Map(), q)).toEqual([]);
   });
 
   it('reads syllabic per verse from the MusicXML', () => {

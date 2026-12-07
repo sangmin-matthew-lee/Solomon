@@ -50,6 +50,13 @@ test('leader edits notes, lyrics, chords; proofreads against the PDF; saves', as
   await page.keyboard.press('Control+z');
   await expect(page.locator(`[id="${firstId}"] g.syl`).filter({ hasText: '솔' })).toHaveCount(1);
 
+  // Sing Along karaoke line override on the selected syllable
+  await page.locator(`[id="${firstId}"]`).click();
+  await page.getByRole('textbox', { name: /가사|Lyrics/ }).press('Escape');
+  const karaoke = page.getByLabel(/노래방 줄|Karaoke line/);
+  await karaoke.selectOption('break');
+  await expect(karaoke).toHaveValue('break');
+
   // chord symbol
   await page.getByRole('button', { name: /^코드$|^Chords$/ }).click();
   await page.locator(`[id="${firstId}"]`).click();
@@ -90,6 +97,10 @@ test('leader edits notes, lyrics, chords; proofreads against the PDF; saves', as
   await page.getByRole('button', { name: /교정 체크|Proofread/ }).click();
   await expect(page.locator('.proof-panel button.flagged')).toHaveCount(1);
   await expect(page.locator('.proof-panel')).toContainText(/2 \/ 72/);
+  await page.getByRole('button', { name: /^가사$|^Lyrics$/ }).click();
+  await page.locator(`[id="${firstId}"]`).click();
+  await page.getByRole('textbox', { name: /가사|Lyrics/ }).press('Escape');
+  await expect(page.getByLabel(/노래방 줄|Karaoke line/)).toHaveValue('break');
 
   await deleteCurrentScore(page);
   expect(errors).toEqual([]);
