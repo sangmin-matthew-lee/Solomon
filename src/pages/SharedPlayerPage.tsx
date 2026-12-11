@@ -40,6 +40,7 @@ export function SharedPlayerPage() {
         <div className="title-row">
           <h1>{data.title}</h1>
           <Link to={`/t/${data.team_slug}`}>{t('player.team')}</Link>
+          <Link to={`/practice?from=${encodeURIComponent(`/s/${slug}`)}`}>{t('practice.button')}</Link>
           <LangToggle />
         </div>
       }

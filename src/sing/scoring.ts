@@ -102,3 +102,15 @@ export function totalScore(judgments: Judgment[]): number | null {
   if (!judgments.length) return null;
   return Math.round((judgments.reduce((s, j) => s + POINTS[j], 0) / judgments.length) * 100) / 100;
 }
+
+/** Pitch Practice levels (아주 정확 / 좋음 / 괜찮음 / 벗어남): largest |cents| for each. */
+export type PracticeLevel = 'excellent' | 'good' | 'okay' | 'off';
+export const PRACTICE_THRESHOLDS = { excellent: 25, good: 50, okay: 100 } as const;
+export const PRACTICE_COLORS: Record<PracticeLevel, string> = { excellent: '#1b8a3a', good: '#46a35a', okay: '#e0a21b', off: '#d64541' };
+
+export function practiceLevel(absCents: number): PracticeLevel {
+  if (absCents <= PRACTICE_THRESHOLDS.excellent) return 'excellent';
+  if (absCents <= PRACTICE_THRESHOLDS.good) return 'good';
+  if (absCents <= PRACTICE_THRESHOLDS.okay) return 'okay';
+  return 'off';
+}

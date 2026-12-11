@@ -23,3 +23,23 @@ export function estimateLatency(beepMs: number[], frames: Frame[]): number | nul
   const med = delays.length % 2 ? delays[m] : (delays[m - 1] + delays[m]) / 2;
   return Math.round(Math.min(MAX_LATENCY_MS, Math.max(0, med)));
 }
+
+/** Play the calibration beeps on `ctx`; returns their times in ms (AudioContext clock) and when it is over. */
+export function playCalibrationBeeps(ctx: AudioContext): { beepMs: number[]; endsInMs: number } {
+  const t0 = ctx.currentTime + 0.8;
+  const beepMs: number[] = [];
+  for (let i = 0; i < CALIBRATION_BEEPS; i++) {
+    const at = t0 + i * CALIBRATION_GAP_S;
+    beepMs.push(at * 1000);
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.frequency.value = 880;
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(0.5, at + 0.005);
+    env.gain.exponentialRampToValueAtTime(0.001, at + 0.12);
+    osc.connect(env).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + 0.13);
+  }
+  return { beepMs, endsInMs: (t0 + CALIBRATION_BEEPS * CALIBRATION_GAP_S + 0.2 - ctx.currentTime) * 1000 };
+}

@@ -10,6 +10,7 @@ import { HomePage } from './pages/HomePage';
 import { UploadPage } from './pages/UploadPage';
 import { EditorPage } from './pages/EditorPage';
 import { NewSongPage } from './pages/NewSongPage';
+import { PracticePage } from './pages/PracticePage';
 
 export function LangToggle() {
   const { lang, setLang, t } = useI18n();
@@ -43,6 +44,7 @@ export default function App() {
       <Routes>
         <Route path="/s/:slug" element={<SharedPlayerPage />} />
         <Route path="/t/:slug" element={<TeamPage />} />
+        <Route path="/practice" element={<PracticePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route
           path="/"

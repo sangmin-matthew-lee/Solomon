@@ -1,4 +1,5 @@
 import type { ResolvedScore } from '../model/types';
+import { newAudioContext } from './audioContext';
 import { loopSlice } from './form';
 import { createVoiceInstrument, VELOCITY, type VoiceInstrument, type VoiceSound } from './instruments';
 import { beatLength, buildTimeline, posAt, type Beat, type DivisiMode, type PlayNote, type Timeline } from './timeline';
@@ -184,13 +185,7 @@ export class PlaybackEngine {
 
   /** The engine's AudioContext (created on first use). Sing Along attaches the mic to it so both share one clock. */
   getContext(): AudioContext {
-    if (!this.ctx) {
-      // iOS/iPadOS Safari mutes Web Audio in silent mode unless the page declares media playback (Safari 17+);
-      // while Sing Along has the mic open it is 'play-and-record' instead, which must be kept.
-      const session = (navigator as { audioSession?: { type: string } }).audioSession;
-      if (session && session.type !== 'play-and-record') session.type = 'playback';
-      this.ctx = new AudioContext();
-    }
+    if (!this.ctx) this.ctx = newAudioContext();
     return this.ctx;
   }
 

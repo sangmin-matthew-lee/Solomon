@@ -1,28 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitch, FRAME_SIZE, HOP_SIZE, hzToMidi, midiToHz } from './pitch';
+import { detectPitch, FRAME_SIZE, hzToMidi, midiToHz } from './pitch';
+import { sungFrames } from './testTones';
 import { centsOff, judge, scoreNote, totalScore, type Frame } from './scoring';
 import { estimateLatency } from './calibrate';
-
-const SR = 48000;
-
-/** Sine (optionally with vibrato) analysed like the worklet does: FRAME_SIZE windows every HOP_SIZE. */
-function sungFrames(hz: number, ms: number, opts: { startMs?: number; amp?: number; vibratoCents?: number; vibratoHz?: number } = {}): Frame[] {
-  const { startMs = 0, amp = 0.3, vibratoCents = 0, vibratoHz = 5.5 } = opts;
-  const n = Math.round((ms / 1000) * SR);
-  const buf = new Float32Array(n);
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const f = hz * 2 ** ((vibratoCents * Math.sin((2 * Math.PI * vibratoHz * i) / SR)) / 1200);
-    phase += (2 * Math.PI * f) / SR;
-    buf[i] = amp * Math.sin(phase);
-  }
-  const frames: Frame[] = [];
-  for (let at = 0; at + FRAME_SIZE <= n; at += HOP_SIZE) {
-    const r = detectPitch(buf.subarray(at, at + FRAME_SIZE), SR);
-    frames.push({ ms: startMs + ((at + FRAME_SIZE / 2) / SR) * 1000, midi: r.freq ? hzToMidi(r.freq) : 0, clarity: r.clarity, rms: r.rms });
-  }
-  return frames;
-}
 
 describe('pitch detection', () => {
   for (const hz of [80, 110, 165, 220, 330, 440, 660, 880, 1000]) {
@@ -35,14 +15,14 @@ describe('pitch detection', () => {
     });
   }
   it('reports silence as unvoiced', () => {
-    const r = detectPitch(new Float32Array(FRAME_SIZE), SR);
+    const r = detectPitch(new Float32Array(FRAME_SIZE), 48000);
     expect(r.rms).toBe(0);
   });
   it('reports white noise with low clarity or no pitch', () => {
     let seed = 1;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
     const noise = Float32Array.from({ length: FRAME_SIZE }, () => 0.3 * rnd());
-    const r = detectPitch(noise, SR);
+    const r = detectPitch(noise, 48000);
     expect(r.freq === 0 || r.clarity < 0.8).toBe(true);
   });
 });

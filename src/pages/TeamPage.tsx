@@ -22,6 +22,9 @@ export function TeamPage() {
         <h1>{t('team.title', { name: team.name || 'Solomon' })}</h1>
         <LangToggle />
       </div>
+      <Link className="button primary practice-link" to={`/practice?from=${encodeURIComponent(`/t/${slug}`)}`}>
+        {t('practice.button')}
+      </Link>
       {team.songs.length === 0 ? (
         <p className="muted">{t('team.empty')}</p>
       ) : (

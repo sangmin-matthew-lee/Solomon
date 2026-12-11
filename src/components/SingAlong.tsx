@@ -4,7 +4,8 @@ import { useI18n } from '../i18n';
 import type { PlaybackEngine } from '../playback/engine';
 import { loopSlice } from '../playback/form';
 import { buildTimeline, type DivisiMode } from '../playback/timeline';
-import { CALIBRATION_BEEPS, CALIBRATION_GAP_S, estimateLatency } from '../sing/calibrate';
+import { estimateLatency, playCalibrationBeeps } from '../sing/calibrate';
+import { loadDevice, saveDevice } from '../sing/device';
 import { MicError, openMic, type Mic, type MicErrorCode, type MicFrame } from '../sing/mic';
 import { hzToMidi } from '../sing/pitch';
 import { SingRun, type RunSnapshot } from '../sing/run';
@@ -15,18 +16,6 @@ import type { TrailPoint } from './PitchLane';
 import { SingStage } from './SingStage';
 import type { MeasureRange } from './ScoreView';
 
-const DEVICE_KEY = 'solomon.sing.device';
-interface DeviceSettings {
-  latencyMs: number;
-  strictOctave: boolean;
-}
-function loadDevice(): DeviceSettings {
-  try {
-    return { latencyMs: 120, strictOctave: false, ...JSON.parse(localStorage.getItem(DEVICE_KEY) ?? '{}') };
-  } catch {
-    return { latencyMs: 120, strictOctave: false };
-  }
-}
 /** wait this long after a note ends before judging it, for frames still in flight */
 const SETTLE_S = 0.06;
 const CARD_MS = 4000;
@@ -61,7 +50,7 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, div
   const vocal = useMemo(() => rs.voices.filter((v) => v.kind === 'vocal'), [rs]);
   const [partId, setPartId] = useState<string | undefined>(() => (vocal.find((v) => v.label === defaultPart) ?? vocal[0])?.id);
   const [device, setDevice] = useState(loadDevice);
-  useEffect(() => localStorage.setItem(DEVICE_KEY, JSON.stringify(device)), [device]);
+  useEffect(() => saveDevice(device), [device]);
   const latency = useRef(device.latencyMs);
   useEffect(() => {
     latency.current = device.latencyMs;
@@ -216,25 +205,9 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, div
   const calibrate = () => {
     if (mic !== 'on') return;
     if (engine.isPlaying) engine.pause();
-    const ctx = engine.getContext();
-    const t0 = ctx.currentTime + 0.8;
-    const beeps: number[] = [];
-    for (let i = 0; i < CALIBRATION_BEEPS; i++) {
-      const at = t0 + i * CALIBRATION_GAP_S;
-      beeps.push(at * 1000);
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-      osc.frequency.value = 880;
-      env.gain.setValueAtTime(0, at);
-      env.gain.linearRampToValueAtTime(0.5, at + 0.005);
-      env.gain.exponentialRampToValueAtTime(0.001, at + 0.12);
-      osc.connect(env).connect(ctx.destination);
-      osc.start(at);
-      osc.stop(at + 0.13);
-    }
+    const { beepMs: beeps, endsInMs: endMs } = playCalibrationBeeps(engine.getContext());
     calibFrames.current = [];
     setCalib('running');
-    const endMs = (t0 + CALIBRATION_BEEPS * CALIBRATION_GAP_S + 0.2 - ctx.currentTime) * 1000;
     setTimeout(() => {
       const ms = estimateLatency(beeps, calibFrames.current ?? []);
       calibFrames.current = null;
