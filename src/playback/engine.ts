@@ -203,11 +203,15 @@ export class PlaybackEngine {
     return this.clock;
   }
 
-  /** Song tick that was sounding at AudioContext time `time`, or null when nothing was playing then. */
-  tickAt(time: number): number | null {
+  /**
+   * Song tick that was sounding at AudioContext time `time`, or null when nothing was playing then.
+   * With `minSeq`, also null when that time belongs to an older clock entry (before a seek or loop wrap).
+   */
+  tickAt(time: number, minSeq = 0): number | null {
     for (let i = this.clock.length - 1; i >= 0; i--) {
       const e = this.clock[i];
       if (e.time > time) continue;
+      if (e.seq < minSeq) return null;
       return e.kind === 'stop' ? null : e.tick + (time - e.time) * e.tps;
     }
     return null;

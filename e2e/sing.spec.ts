@@ -61,6 +61,16 @@ test('sing along: consent text, mic, pitch lane, judgments, back to the score', 
   await stage.getByRole('button', { name: /3마디 앞으로|Back 3 measure/ }).click();
   await expect.poll(measureNo).toBe(at - 4);
 
+  // going back while playing starts a fresh run: the measures sung before the jump are not
+  // judged again as silence (regression: they all came out BAD right after the jump)
+  await stage.getByRole('button', { name: /재생|Play/ }).click();
+  await expect.poll(measureNo, { timeout: 30000 }).toBeGreaterThanOrEqual(at - 1);
+  await stage.getByRole('button', { name: /3마디 앞으로|Back 3 measure/ }).click();
+  await member.waitForTimeout(300);
+  await expect(stage.locator('.stage-current')).toHaveText('—');
+  await expect(stage.locator('.stage-current')).toHaveText(/PERFECT|GREAT|GOOD|NORMAL|BAD/, { timeout: 30000 });
+  await stage.getByRole('button', { name: /일시정지|Pause/ }).click();
+
   // Esc back to the score: the slim top bar keeps the score visible while the page scrolls
   await member.keyboard.press('Escape');
   await expect(stage).toHaveCount(0);

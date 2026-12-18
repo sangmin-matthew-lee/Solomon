@@ -75,6 +75,9 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, onBack, rs, or
   const loopEnd = loopTicks?.end ?? Infinity;
 
   const runRef = useRef<SingRun | null>(null);
+  // clock entry the run started at: mic frames and the judging playhead from before it (the old position
+  // of a seek or the previous loop pass) belong to no note of this run
+  const runSeq = useRef(0);
   const trailRef = useRef<TrailPoint[]>([]);
   const [snap, setSnap] = useState<RunSnapshot | null>(null);
   const [card, setCard] = useState<RunSnapshot | null>(null);
@@ -83,14 +86,15 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, onBack, rs, or
   const [calib, setCalib] = useState<'idle' | 'running' | 'failed' | number>('idle');
 
   const newRun = useCallback(
-    (tick: number) => {
+    (tick: number, seq = engine.clockLog.at(-1)?.seq ?? 0) => {
+      runSeq.current = seq;
       // the engine jumps into a new loop range when the playhead is outside it
       const from = loopTicks && (tick < loopTicks.start || tick >= loopTicks.end) ? loopTicks.start : tick;
       runRef.current = new SingRun(targets, from, loopTicks?.end ?? Infinity, device.strictOctave);
       trailRef.current = [];
       setSnap(runRef.current.snapshot());
     },
-    [targets, loopTicks, device.strictOctave],
+    [targets, loopTicks, device.strictOctave, engine],
   );
 
   // a new run when what is sung or scored changes, on seek and on loop change (tempo keeps the run)
@@ -111,7 +115,7 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, onBack, rs, or
         calibFrames.current.push({ ms: f.time * 1000, midi, clarity: f.clarity, rms: f.rms });
         return;
       }
-      const tick = engine.tickAt(f.time - latency.current / 1000);
+      const tick = engine.tickAt(f.time - latency.current / 1000, runSeq.current);
       if (tick === null) return;
       runRef.current?.addFrame({ tick, midi, clarity: f.clarity, rms: f.rms });
       const voiced = isVoiced({ ms: 0, midi, clarity: f.clarity, rms: f.rms });
@@ -161,12 +165,12 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, onBack, rs, or
           runRef.current.finish(engine.tps);
           const s = runRef.current.snapshot();
           if (s.judged) setCard(s);
-          newRun(e.tick);
+          newRun(e.tick, e.seq);
           judged = -1;
         }
       }
       const run = runRef.current;
-      const tick = engine.tickAt(ctx.currentTime - delay);
+      const tick = engine.tickAt(ctx.currentTime - delay, runSeq.current);
       if (!run || tick === null) return;
       run.advance(tick, engine.tps);
       const s = run.snapshot();
