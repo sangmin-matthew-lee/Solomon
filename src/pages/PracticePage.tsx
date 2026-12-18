@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { LangToggle } from '../App';
+import { RangePractice } from '../components/practice/RangePractice';
 import { ScalePractice } from '../components/practice/ScalePractice';
 import { SingleNote } from '../components/practice/SingleNote';
 import { usePracticeAudio } from '../components/practice/usePracticeAudio';
@@ -11,7 +12,7 @@ import { RANGES, type PartLabel } from '../sing/ranges';
 const PART_KEY = 'solomon.practice.part';
 const PARTS: PartLabel[] = ['S', 'A', 'T', 'B'];
 
-/** Pitch practice for members: no score, no login. Single note and 5-note scale modes. */
+/** Pitch practice for members: no score, no login. Single note, 5-note scale and vocal range modes. */
 export function PracticePage() {
   const { t } = useI18n();
   const [params] = useSearchParams();
@@ -22,7 +23,7 @@ export function PracticePage() {
     const p = (params.get('part') ?? localStorage.getItem(PART_KEY) ?? 'S') as PartLabel;
     return PARTS.includes(p) ? p : 'S';
   });
-  const [mode, setMode] = useState<'single' | 'scale'>('single');
+  const [mode, setMode] = useState<'single' | 'scale' | 'range'>('single');
   const [strictOctave, setStrict] = useState(() => loadDevice().strictOctave);
   const audio = usePracticeAudio();
   const range = useMemo(() => RANGES[part], [part]);
@@ -45,7 +46,7 @@ export function PracticePage() {
       </div>
 
       <nav className="tabs" role="tablist">
-        {(['single', 'scale'] as const).map((m) => (
+        {(['single', 'scale', 'range'] as const).map((m) => (
           <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'selected' : ''} onClick={() => setMode(m)}>
             {t(`practice.mode.${m}`)}
           </button>
@@ -68,20 +69,20 @@ export function PracticePage() {
             🎤 {audio.mic === 'starting' ? t('sing.micStarting') : t('sing.micOn')}
           </button>
         )}
-        <label className="inline">
-          <input type="checkbox" checked={strictOctave} onChange={(e) => toggleStrict(e.target.checked)} /> {t('sing.strictOctave')}
-        </label>
+        {mode !== 'range' && (
+          <label className="inline">
+            <input type="checkbox" checked={strictOctave} onChange={(e) => toggleStrict(e.target.checked)} /> {t('sing.strictOctave')}
+          </label>
+        )}
       </div>
       <p className="muted small">
         🔒 {t('sing.privacy')} 🎧 {t('sing.headphones')}
       </p>
       {audio.micError && <p className="error">{t(`sing.err.${audio.micError}`)}</p>}
 
-      {mode === 'single' ? (
-        <SingleNote key={`${part}-${strictOctave}`} audio={audio} range={range} strictOctave={strictOctave} />
-      ) : (
-        <ScalePractice key={part} audio={audio} range={range} strictOctave={strictOctave} />
-      )}
+      {mode === 'single' && <SingleNote key={`${part}-${strictOctave}`} audio={audio} range={range} strictOctave={strictOctave} />}
+      {mode === 'scale' && <ScalePractice key={part} audio={audio} range={range} strictOctave={strictOctave} />}
+      {mode === 'range' && <RangePractice audio={audio} part={part} />}
     </div>
   );
 }

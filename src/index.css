@@ -1283,3 +1283,197 @@ body:has(.sing-topbar) {
     padding: 8px 11px;
   }
 }
+
+/* Vocal Range (음역 측정) */
+.range-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff4d6;
+  border: 1px solid #f0d58a;
+  font-weight: 600;
+}
+.range-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+.range-status {
+  flex: 1;
+  min-width: 220px;
+}
+.range-status .heard {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+.mini-keyboard .key.white.achieved {
+  background: #b7e4c7;
+}
+.mini-keyboard .key.black.achieved {
+  background: #2d6a4f;
+}
+.mini-keyboard .key.achieved::after {
+  content: '✓';
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: #111;
+}
+.mini-keyboard .key.black.achieved::after {
+  color: #fff;
+}
+.mini-keyboard .key.comfortable {
+  outline: 3px solid var(--fg);
+  outline-offset: -3px;
+}
+.range-headline {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin: 8px 0 4px;
+}
+.range-comfy {
+  font-size: 1.1rem;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-left: 4px solid #009e73;
+  background: var(--card);
+}
+.range-keys {
+  margin: 14px 0;
+}
+.octave-keyboard {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  margin: 8px 0;
+}
+.octave-keyboard .octave-key-name {
+  fill: var(--fg);
+}
+.octave-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  font-size: 0.9rem;
+}
+.octave-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.octave-legend .swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #222;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.range-staves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 10px 0;
+}
+.range-staff {
+  margin: 0;
+  width: 320px;
+  max-width: 100%;
+}
+.range-staff svg {
+  width: 100%;
+  height: auto;
+}
+.range-staff .staff-line {
+  stroke: var(--fg);
+  stroke-width: 1.2;
+}
+.range-staff .clef {
+  font-family: 'Noto Music', 'Bravura Text', 'Apple Symbols', 'Segoe UI Symbol', serif;
+  fill: var(--fg);
+}
+.range-staff .whole-outer {
+  fill: var(--fg);
+}
+.range-staff .whole-inner {
+  fill: var(--bg);
+}
+.range-staff .comfy-head {
+  fill: none;
+  stroke: #009e73;
+  stroke-width: 2.2;
+}
+.range-staff .note-label,
+.range-staff .range-label {
+  fill: var(--fg);
+  font-size: 12px;
+}
+.range-staff .comfy-label,
+.range-staff .comfy .note-label {
+  fill: #007a59;
+  font-size: 12px;
+}
+.range-staff .acc {
+  fill: var(--fg);
+  font-size: 16px;
+}
+.range-staff .comfy .acc {
+  fill: #007a59;
+}
+.range-table-wrap {
+  overflow-x: auto;
+}
+.range-table .inline-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.range-table th {
+  white-space: nowrap;
+}
+.mini-keyboard .key.black.achieved {
+  box-shadow: inset 0 0 0 4px #111;
+}
+.range-table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.range-table th,
+.range-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.range-table tr.in-comfy td:first-child {
+  border-left: 4px solid #009e73;
+  font-weight: 700;
+}
+.range-table tr.missed td {
+  color: var(--muted);
+}
+.range-table .inline-group button {
+  padding: 4px 8px;
+}
+@media (max-width: 480px) {
+  .range-table th,
+  .range-table td {
+    padding: 4px 5px;
+    font-size: 0.85rem;
+  }
+  .range-table .inline-group button {
+    padding: 3px 6px;
+  }
+}

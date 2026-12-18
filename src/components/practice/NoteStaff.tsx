@@ -1,18 +1,8 @@
 import { useI18n } from '../../i18n';
-import { octaveOf } from '../../sing/notes';
 import type { VoiceRange } from '../../sing/ranges';
+import { BOTTOM_LINE, HALF, ledgerSteps, spell } from './staffGeometry';
 
-// letter index (C=0 … B=6) and sharp for each pitch class
-const SPELL: [number, boolean][] = [[0, false], [0, true], [1, false], [1, true], [2, false], [3, false], [3, true], [4, false], [4, true], [5, false], [5, true], [6, false]];
-const BOTTOM_LINE = { treble: 4 * 7 + 2, bass: 2 * 7 + 4 }; // E4, G2 as diatonic steps
-const HALF = 5; // px per staff step
 const BASE_Y = 80; // y of the bottom line
-
-/** diatonic step (C0 = 0) and sharp of a written pitch */
-function spell(midi: number): { step: number; sharp: boolean } {
-  const [letter, sharp] = SPELL[((midi % 12) + 12) % 12];
-  return { step: octaveOf(midi) * 7 + letter, sharp };
-}
 
 interface Props {
   target: number;
@@ -37,8 +27,7 @@ export function NoteStaff({ target, heard, clef }: Props) {
   let maxY = 100;
   for (const h of heads) {
     const { step } = spell(written(h.midi));
-    for (let s = bottom - 2; s >= step; s -= 2) ledgers.push({ x: h.x, y: y(s) });
-    for (let s = bottom + 10; s <= step; s += 2) ledgers.push({ x: h.x, y: y(s) });
+    for (const s of ledgerSteps(step, bottom)) ledgers.push({ x: h.x, y: y(s) });
     minY = Math.min(minY, y(step) - 12);
     maxY = Math.max(maxY, y(step) + 12);
   }

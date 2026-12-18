@@ -79,3 +79,78 @@ test('pitch practice from the team page: single note pass, octave message, scale
   expect(errors).toEqual([]);
   await ctx.close();
 });
+
+test('vocal range: go down first, skip, rise, stop; result kept on the device and deleted', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext();
+  const m = await ctx.newPage();
+  await m.addInitScript(fakeMic);
+  const errors: string[] = [];
+  m.on('pageerror', (e) => errors.push(e.message));
+  await m.goto('/practice?part=T');
+  await m.getByRole('tab', { name: /음역 측정|Vocal range/ }).click();
+  await expect(m.getByText(/진성|chest voice/)).toBeVisible();
+  // the octave toggle is not offered here (strict octave always)
+  await expect(m.getByLabel(/옥타브까지 정확히|Exact octave/)).toHaveCount(0);
+  await expect(m.locator('.target-name strong')).toHaveText('B2'); // tenor start
+  await m.getByLabel(/음마다 기준음 듣기|Play each note first/).uncheck();
+  await m.getByRole('button', { name: /마이크 켜기|Turn on mic/ }).click();
+  await expect(m.getByRole('button', { name: /마이크 끄기|Turn off mic/ })).toBeVisible({ timeout: 15000 });
+
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const hzOf = (name: string) => {
+    const [, pc, oct] = name.match(/^([A-G]#?)(\d)$/)!;
+    const midi = (Number(oct) + 1) * 12 + NAMES.indexOf(pc);
+    return 440 * 2 ** ((midi - 69) / 12);
+  };
+  const target = m.locator('.target-name strong');
+  const sing = async (name: string, next: string) => {
+    await expect(target).toHaveText(name);
+    await m.evaluate((hz) => (window as unknown as { __setTone: (hz: number) => void }).__setTone(hz), hzOf(name));
+    await expect(target).toHaveText(next, { timeout: 10000 });
+  };
+
+  await m.evaluate((hz) => (window as unknown as { __setTone: (hz: number) => void }).__setTone(hz), hzOf('B2'));
+  await m.getByRole('button', { name: /^측정 시작$|^Start measuring$/ }).click();
+  await expect(target).toHaveText('A#2', { timeout: 10000 }); // B2 passed → going down first
+  await expect(m.getByText(/더 낮은 음도|go lower/)).toBeVisible();
+  await sing('A#2', 'A2');
+  await m.getByRole('button', { name: /못 내겠어요|Can't sing this/ }).click();
+  await sing('C3', 'C#3'); // back up from start + 1
+  await expect(m.locator('.mini-keyboard .key.achieved')).toHaveCount(3);
+  await sing('C#3', 'D3');
+  await sing('D3', 'D#3');
+  await m.getByRole('button', { name: /더 이상 못 올라가요|can't go higher/ }).click();
+
+  const headline = m.locator('.range-headline');
+  await expect(headline).toHaveText(/A#2 ~ D3|A#2 – D3/);
+  await expect(m.getByText(/4반음|4 semitones/)).toBeVisible();
+  await expect(m.locator('.range-comfy')).toContainText(/A#2 ~ D3|A#2 – D3/);
+  await expect(m.locator('.range-comfy')).toContainText(/추정값|estimate/);
+  // one-octave keyboard: C stacked with octave 3 only, A# with octave 2; legend for octaves 2 and 3
+  await expect(m.locator('svg.octave-keyboard .octave-seg')).toHaveCount(5);
+  await expect(m.locator('.octave-legend li')).toHaveCount(2);
+  // all of A#2–D3 fits the bass clef; on the treble clef nothing is readable, so it is hidden
+  await expect(m.locator('.range-staff')).toHaveCount(1);
+  await expect(m.locator('.range-staff figcaption')).toContainText(/낮은음자리표|Bass clef/);
+  // marking a note strained shrinks the estimate below 3 notes in a row
+  await m.locator('.range-table tr', { hasText: 'C3' }).getByRole('button', { name: /힘들었음|Strained/ }).click();
+  await expect(m.locator('.range-comfy')).toContainText(/3개 미만|fewer than 3/);
+  await m.getByLabel(/전체 건반|full keyboard/).check();
+  await expect(m.locator('.mini-keyboard .key.achieved')).toHaveCount(5);
+
+  // kept on this device
+  await m.reload();
+  await m.getByRole('tab', { name: /음역 측정|Vocal range/ }).click();
+  await expect(headline).toHaveText(/A#2 ~ D3|A#2 – D3/);
+  await expect(m.locator('.range-comfy')).toContainText(/3개 미만|fewer than 3/);
+
+  m.once('dialog', (d) => void d.accept());
+  await m.getByRole('button', { name: /결과 삭제|Delete result/ }).click();
+  await expect(headline).toHaveCount(0);
+  await expect(m.getByRole('button', { name: /^측정 시작$|^Start measuring$/ })).toBeVisible();
+  expect(await m.evaluate(() => localStorage.getItem('solomon.practice.range'))).toBeNull();
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+});

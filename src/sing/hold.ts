@@ -4,6 +4,8 @@
 export const HOLD_MS = 1000;
 export const HOLD_GAP_MS = 150;
 export const HOLD_CENTS = 50;
+/** Vocal Range steps pass faster: many notes in a row */
+export const RANGE_HOLD_MS = 700;
 
 export interface HoldState {
   /** 0..1 of the hold so far */
@@ -19,6 +21,11 @@ export class HoldTracker {
   private cents: number[] = [];
   private passed = false;
   private avg: number | null = null;
+  private readonly holdMs: number;
+
+  constructor(holdMs = HOLD_MS) {
+    this.holdMs = holdMs;
+  }
 
   /** `cents` = distance from the target for a voiced frame in the right octave, null when silent or wrong */
   push(timeMs: number, cents: number | null): HoldState {
@@ -32,7 +39,7 @@ export class HoldTracker {
       }
       this.lastOk = timeMs;
       this.cents.push(cents);
-      if (timeMs - this.start >= HOLD_MS) {
+      if (timeMs - this.start >= this.holdMs) {
         this.passed = true;
         this.avg = this.cents.reduce((a, b) => a + b, 0) / this.cents.length;
       }
@@ -55,6 +62,6 @@ export class HoldTracker {
   private state(timeMs: number): HoldState {
     if (this.passed) return { progress: 1, passed: true, avgCents: this.avg };
     if (this.start === null || this.lastOk === null || timeMs - this.lastOk > HOLD_GAP_MS) return { progress: 0, passed: false, avgCents: null };
-    return { progress: Math.min(1, (this.lastOk - this.start) / HOLD_MS), passed: false, avgCents: null };
+    return { progress: Math.min(1, (this.lastOk - this.start) / this.holdMs), passed: false, avgCents: null };
   }
 }
