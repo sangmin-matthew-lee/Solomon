@@ -154,6 +154,12 @@ export function Player({ model, xml, storageKey, header }: Props) {
     }
   };
 
+  /** jump back n measures in play order (keeps playing if playing; a new Sing Along run starts) */
+  const back = (n: number) => {
+    engine.seek(Math.max(0, state.pos - n));
+    setSeekNonce((x) => x + 1);
+  };
+
   const toStart = () => {
     engine.stop();
     engine.seek(0);
@@ -320,6 +326,7 @@ export function Player({ model, xml, storageKey, header }: Props) {
           xml={renderXml}
           onTogglePlay={togglePlay}
           onToStart={toStart}
+          onBack={back}
           rs={rs}
           order={order}
           divisi={prefs.divisi}

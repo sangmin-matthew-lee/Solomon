@@ -51,6 +51,16 @@ test('sing along: consent text, mic, pitch lane, judgments, back to the score', 
   await expect(stage.locator('.stage-score-value')).toHaveText(/^\d+\.\d\d$/);
   await expect(stage.locator('.stage-row .lit')).toHaveCount(1);
 
+  // back 1 / back 3 measures without leaving the stage (paused, so the playhead stays put)
+  const measureNo = async () => Number((await member.locator('.measure-no').textContent())!.match(/\d+/)![0]);
+  await expect.poll(measureNo, { timeout: 30000 }).toBeGreaterThanOrEqual(5);
+  await stage.getByRole('button', { name: /일시정지|Pause/ }).click();
+  const at = await measureNo();
+  await stage.getByRole('button', { name: /1마디 앞으로|Back 1 measure/ }).click();
+  await expect.poll(measureNo).toBe(at - 1);
+  await stage.getByRole('button', { name: /3마디 앞으로|Back 3 measure/ }).click();
+  await expect.poll(measureNo).toBe(at - 4);
+
   // Esc back to the score: the slim top bar keeps the score visible while the page scrolls
   await member.keyboard.press('Escape');
   await expect(stage).toHaveCount(0);

@@ -26,6 +26,8 @@ interface Props {
   xml: string;
   onTogglePlay: () => void;
   onToStart: () => void;
+  /** jump back n measures */
+  onBack: (n: number) => void;
   rs: ResolvedScore;
   order: number[];
   divisi: Record<string, DivisiMode>;
@@ -45,7 +47,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, divisi, semitones, loop, playing, seekNonce, defaultPart, view, setView, setOwnVoice, idleTick, onClose }: Props) {
+export function SingAlong({ engine, xml, onTogglePlay, onToStart, onBack, rs, order, divisi, semitones, loop, playing, seekNonce, defaultPart, view, setView, setOwnVoice, idleTick, onClose }: Props) {
   const { t } = useI18n();
   const vocal = useMemo(() => rs.voices.filter((v) => v.kind === 'vocal'), [rs]);
   const [partId, setPartId] = useState<string | undefined>(() => (vocal.find((v) => v.label === defaultPart) ?? vocal[0])?.id);
@@ -325,6 +327,7 @@ export function SingAlong({ engine, xml, onTogglePlay, onToStart, rs, order, div
           micOn={mic === 'on'}
           onTogglePlay={onTogglePlay}
           onToStart={onToStart}
+          onBack={onBack}
           onMic={mic === 'on' ? stopMic : startMic}
           onExit={exitStage}
         >

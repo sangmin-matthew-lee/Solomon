@@ -3,6 +3,7 @@
 Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemented; hosted deploy is held until the user says so.
 
 ## Commands
+
 - `npm run dev`: Vite dev server (needs `.env.local`, see `.env.example`)
 - `npm test`: Vitest unit tests (fixture tests skip when `fixtures/private/` is missing)
 - `npm run typecheck`, `npm run lint`, `npm run build`
@@ -10,6 +11,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Create a leader (sign-up is disabled): `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/create-leader.mjs email password "Team name"`
 
 ## Architecture
+
 - `src/import/parseMusicXml.ts`: MusicXML → internal model (`src/model/types.ts`). Injects deterministic ids
   (`n{part}_{k}` on notes, `m{index}` on first-part measures) into the XML that Verovio renders, so SVG ↔ model link by id.
   Applies §5 rules: split-stem chords advance by the shortest duration, trailing empty one-part measures dropped, measure-length warnings.
@@ -25,6 +27,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Data: Supabase. `scores` holds `draft`/`draft_xml` and `published`/`published_xml`; team members read only via the `get_shared_score` / `get_team` RPCs.
 
 ## Decisions (agreed with the user)
+
 - React + Vite, npm, Korean/English UI toggle (Korean default), Cloudflare Pages, public repo.
 - Leaders: email+password, several leaders each owning their own scores; no sign-up.
 - Draft + explicit Publish; share link per song (stable across edits and re-imports), plus a per-leader team page listing published+shared songs. Unshare shows "not available". Hard delete.
@@ -37,6 +40,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Re-import keeps title, tempo, transpose and link; per-note assignments reset.
 
 ## Phase 2 decisions (agreed with the user)
+
 - Note delete → rest; duration change overwrites following notes inside the measure, refused past the barline; MuseScore number keys; select mode + input mode.
 - Editing always in the original key. Lyric copy in order, skipping tie continuations, warns on mismatch; any verse. Original PDF is leader-only.
 - Proof checklist: a checked measure edited later stays checked but is flagged.
@@ -52,4 +56,16 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 - Pitch Practice: single note = note name + octave, choir reference, pass by holding ±50 cents for 1 s; levels 아주 정확 ≤25 / 좋음 ≤50 / 괜찮음 ≤100 / 벗어남; octave reported separately unless "옥타브까지 정확히". Scale = movable 도, 1 beat each, last 2 beats, count-in, guide while singing (or "먼저 듣고 따라하기"), optional semitone rise per round until 솔 leaves the range; summary per round and per session, nothing saved except part, delay and octave mode.
 
 ## Rules
+
 - The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`). Only exception: the MIT-licensed converter regression files in `fixtures/nwc2musicxml/`.
+
+## Planning Rules
+
+- Before planning or implementing the functionalities, ask the user about every decision that cannot be inferred from the repository, including edge cases where the right behavior could go either way. Never guess or assume requirements, constraints, or design directions.
+- When interviewing the user or presenting multiple implementation options, briefly list the pros and cons of each option, and explicitly show your recommendation along with the reason for that recommendation.
+- Do not modify any code or start implementation until the user confirms and answers your questions.
+
+## Git & Push Rules
+
+- Regardless of the mode, never push to the `main` branch without explicit user confirmation. Always ask for confirmation before pushing.
+- Never add any AI assistant or tool (e.g., Gemini, Claude, Codex) as a co-author or contributor in commit messages or pull requests (e.g., do not include `Co-authored-by` trailers).

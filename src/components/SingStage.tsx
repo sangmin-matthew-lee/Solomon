@@ -22,6 +22,7 @@ interface Props {
   micOn: boolean;
   onTogglePlay: () => void;
   onToStart: () => void;
+  onBack: (n: number) => void;
   onMic: () => void;
   onExit: () => void;
   /** loop-pass card and end-of-song result, rendered over the stage */
@@ -29,7 +30,7 @@ interface Props {
 }
 
 /** Full-screen karaoke-style stage for Sing Along (own design: system fonts, own palette and shapes). */
-export function SingStage({ engine, targets, lines, runRef, trailRef, strictOctave, idleTick, snap, playing, micOn, onTogglePlay, onToStart, onMic, onExit, children }: Props) {
+export function SingStage({ engine, targets, lines, runRef, trailRef, strictOctave, idleTick, snap, playing, micOn, onTogglePlay, onToStart, onBack, onMic, onExit, children }: Props) {
   const { t } = useI18n();
 
   useEffect(() => {
@@ -80,6 +81,12 @@ export function SingStage({ engine, targets, lines, runRef, trailRef, strictOcta
       <div className="stage-controls">
         <button className="stage-btn" onClick={onToStart} aria-label={t('player.toStart')} title={t('player.toStart')}>
           ⏮
+        </button>
+        <button className="stage-btn" onClick={() => onBack(3)} aria-label={t('sing.back', { n: 3 })} title={t('sing.back', { n: 3 })}>
+          « 3
+        </button>
+        <button className="stage-btn" onClick={() => onBack(1)} aria-label={t('sing.back', { n: 1 })} title={t('sing.back', { n: 1 })}>
+          ‹ 1
         </button>
         <button className="stage-btn big" onClick={onTogglePlay} aria-label={playing ? t('player.pause') : t('player.play')}>
           {playing ? '❚❚' : '▶'}
