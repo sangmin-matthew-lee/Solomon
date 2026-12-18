@@ -94,6 +94,9 @@ export function HomePage() {
       )}
       <div className="title-row">
         <h2>{t('home.title')}</h2>
+        <Link className="button" to="/practice?from=%2F">
+          {t('practice.button')}
+        </Link>
         <Link className="button" to="/new-song">
           {t('home.newSong')}
         </Link>
