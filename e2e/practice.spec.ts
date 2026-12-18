@@ -47,11 +47,19 @@ test('pitch practice from the team page: single note pass, octave message, scale
   await expect(m.locator('.live-pitch .level')).toContainText(/아주 정확|Excellent/);
   await expect(m.locator('.passed')).toContainText(/통과|Passed/, { timeout: 10000 });
 
-  // the right note an octave lower is named as such
+  // the octave is ignored until "exact octave" is on: G3 counts as G4 and passes
   await m.evaluate(() => (window as unknown as { __setTone: (hz: number) => void }).__setTone(196));
   await m.getByRole('button', { name: /다시 하기|Again/ }).click();
+  await expect(m.locator('.live-pitch .heard')).toContainText('G4');
+  await expect(m.locator('.live-pitch .octave-note')).toHaveCount(0);
+  await expect(m.locator('.passed')).toContainText(/통과|Passed/, { timeout: 10000 });
+  // with "exact octave" the real octave shows and it does not pass
+  await m.getByLabel(/옥타브까지 정확히|Exact octave/).check();
   await expect(m.locator('.live-pitch .heard')).toContainText('G3');
-  await expect(m.locator('.live-pitch .octave-note')).toContainText(/1옥타브 낮게|1 octave\(s\) lower/);
+  await expect(m.locator('.live-pitch .octave-note')).toContainText(/1옥타브 다름|1 octave\(s\) off/);
+  await m.waitForTimeout(1500);
+  await expect(m.locator('.passed')).toHaveCount(0);
+  await m.getByLabel(/옥타브까지 정확히|Exact octave/).uncheck();
 
   // scale: a fast round with the tone on 도 (G4); the summary names the most-off degree
   await m.evaluate(() => (window as unknown as { __setTone: (hz: number) => void }).__setTone(392));

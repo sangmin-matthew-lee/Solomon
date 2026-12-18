@@ -19,7 +19,7 @@ The automated tests use a generated tone as the mic. These need a real voice and
 - [ ] Sing the note: "지금" shows the right name and octave, the needle sits near the centre, 아주 정확/좋음.
 - [ ] Slide flat/sharp: the needle moves the right way; levels change at about 25 / 50 / 100 cents.
 - [ ] Hold ~1 s → "통과! 평균 ±N센트". A breath (short dip) doesn't reset; a long break does.
-- [ ] Sing an octave below (men on a soprano note) → "맞는 음, 1옥타브 낮게" and it still passes; with **옥타브까지 정확히** on, it does not pass.
+- [ ] Sing an octave below (men on a soprano note) → "지금" shows the target's octave, no octave message, and it passes; with **옥타브까지 정확히** on, "지금" shows the real octave, "1옥타브 다름", and it does not pass.
 - [ ] The reference tone itself does not pass the note (speaker, no headphones).
 
 ## 5-note scale (5음 스케일)

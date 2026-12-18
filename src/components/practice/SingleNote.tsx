@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { HoldTracker, type HoldState } from '../../sing/hold';
 import type { MicFrame } from '../../sing/mic';
-import { analyzeHz, compareToTarget, noteName, type HeardNote, type TargetComparison } from '../../sing/notes';
+import { analyzeHz, compareToTarget, noteName, octaveOf, type HeardNote, type TargetComparison } from '../../sing/notes';
 import { hzToMidi } from '../../sing/pitch';
 import type { VoiceRange } from '../../sing/ranges';
 import { isVoiced, PRACTICE_COLORS } from '../../sing/scoring';
@@ -46,7 +46,10 @@ export function SingleNote({ audio, range, strictOctave }: Props) {
         return;
       }
       const c = compareToTarget(midi, live.current.target, live.current.strictOctave);
-      setHeard(analyzeHz(f.freq));
+      const h = analyzeHz(f.freq);
+      // octave ignored unless "exact octave": the heard note is shown in the target's octave
+      const shown = live.current.strictOctave ? h.midi : h.midi - 12 * c.octaveDiff;
+      setHeard({ ...h, midi: shown, name: noteName(shown), octave: octaveOf(shown) });
       setCmp(c);
       setHold(tracker.current.push(ms, c.cents));
     });
@@ -98,10 +101,10 @@ export function SingleNote({ audio, range, strictOctave }: Props) {
           {cmp && (
             <p className="level" style={{ color: PRACTICE_COLORS[cmp.level] }}>
               {t(`practice.level.${cmp.level}`)}
-              {cmp.octaveDiff !== 0 && (
+              {strictOctave && cmp.octaveDiff !== 0 && (
                 <span className="octave-note">
                   {' · '}
-                  {strictOctave ? t('practice.octaveNote', { n: Math.abs(cmp.octaveDiff) }) : t(cmp.octaveDiff < 0 ? 'practice.octaveLower' : 'practice.octaveHigher', { n: Math.abs(cmp.octaveDiff) })}
+                  {t('practice.octaveNote', { n: Math.abs(cmp.octaveDiff) })}
                 </span>
               )}
             </p>
