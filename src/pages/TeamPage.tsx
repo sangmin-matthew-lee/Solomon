@@ -28,7 +28,7 @@ export function TeamPage() {
       {team.songs.length === 0 ? (
         <p className="muted">{t('team.empty')}</p>
       ) : (
-        <ul className="song-list">
+        <ul className="song-list songs-only">
           {team.songs.map((s) => (
             <li key={s.slug}>
               <Link to={`/s/${s.slug}`}>{s.title}</Link>

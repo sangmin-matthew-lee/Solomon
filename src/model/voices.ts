@@ -4,15 +4,14 @@ export const PIANO_VOICE_ID = 'piano';
 /** Block chords played from chord symbols, only for scores without a written accompaniment. */
 export const CHORDS_VOICE_ID = 'chords';
 
+/** Stained-glass part colours (same as --part-s/a/t/b in index.css); white text on them stays readable. */
+export const PART_COLORS = { S: '#b0263f', A: '#a35f07', T: '#18794e', B: '#1e5aa8' } as const;
 const LABEL_COLORS: Record<string, string> = {
-  S: '#d1435b',
-  A: '#e08a1e',
-  T: '#2f9e5b',
-  B: '#2f6fd1',
-  Piano: '#7a7a7a',
-  Chords: '#7a7a7a',
+  ...PART_COLORS,
+  Piano: '#667085',
+  Chords: '#667085',
 };
-const EXTRA_COLORS = ['#8e44ad', '#16a085', '#b5651d', '#c0392b', '#2c3e50'];
+const EXTRA_COLORS = ['#6d3fc0', '#0e7490', '#8a4b14', '#8e2c6e', '#44557a'];
 
 const NAME_PATTERNS: { re: RegExp; labels: string[] }[] = [
   // two parts on one staff

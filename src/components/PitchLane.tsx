@@ -13,7 +13,7 @@ export interface TrailPoint {
 // own palette for the dark stage
 const PENDING = 'rgba(226, 238, 255, 0.85)';
 const UNSCORED = 'rgba(226, 238, 255, 0.35)';
-const TRAIL = '#ffd166';
+const TRAIL = '#f2c14e'; // gold, as --gold in index.css
 const WINDOW_S = 6;
 const PLAYHEAD_AT = 0.3;
 const BURST_MS = 450;

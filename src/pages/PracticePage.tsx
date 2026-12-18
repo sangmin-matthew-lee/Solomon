@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { LangToggle } from '../App';
 import { RangePractice } from '../components/practice/RangePractice';
@@ -7,6 +7,7 @@ import { SingleNote } from '../components/practice/SingleNote';
 import { usePracticeAudio } from '../components/practice/usePracticeAudio';
 import { useI18n } from '../i18n';
 import { loadDevice, saveDevice } from '../sing/device';
+import { PART_COLORS } from '../model/voices';
 import { RANGES, type PartLabel } from '../sing/ranges';
 
 const PART_KEY = 'solomon.practice.part';
@@ -57,7 +58,7 @@ export function PracticePage() {
         <span className="inline-group" role="group" aria-label={t('practice.part')}>
           {t('practice.part')}
           {PARTS.map((p) => (
-            <button key={p} className={part === p ? 'selected' : ''} aria-pressed={part === p} onClick={() => pickPart(p)}>
+            <button key={p} className={`part-chip${part === p ? ' selected' : ''}`} aria-pressed={part === p} onClick={() => pickPart(p)} style={{ '--part': PART_COLORS[p] } as CSSProperties}>
               {p}
             </button>
           ))}

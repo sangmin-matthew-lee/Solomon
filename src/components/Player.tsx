@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { StoredModel } from '../data/api';
 import { useI18n } from '../i18n';
 import { resolveScore } from '../model/voices';
@@ -248,7 +248,13 @@ export function Player({ model, xml, storageKey, header }: Props) {
         <div className="presets" role="group" aria-label={t('player.myPart')}>
           <span className="muted">{t('player.myPart')}</span>
           {presets.map((l) => (
-            <button key={l} className={prefs.myPart === l ? 'selected' : ''} onClick={() => applyPreset(l)} style={{ borderColor: rs.voices.find((v) => v.label === l)?.color }}>
+            <button
+              key={l}
+              className={`part-chip${prefs.myPart === l ? ' selected' : ''}`}
+              aria-pressed={prefs.myPart === l}
+              onClick={() => applyPreset(l)}
+              style={{ '--part': rs.voices.find((v) => v.label === l)?.color } as CSSProperties}
+            >
               {l}
             </button>
           ))}

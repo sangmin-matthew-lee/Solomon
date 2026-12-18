@@ -7,7 +7,7 @@ import { JUDGMENT_COLORS, JUDGMENTS } from '../sing/scoring';
 import type { SingTarget } from '../sing/targets';
 import { PitchLane, type TrailPoint } from './PitchLane';
 
-const SUNG = '#7fdbff';
+const SUNG = '#f2c14e'; // gold, as --gold in index.css
 
 interface Props {
   engine: PlaybackEngine;
