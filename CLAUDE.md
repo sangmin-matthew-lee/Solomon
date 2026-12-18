@@ -61,9 +61,7 @@ Praise-team practice and score app. Spec: `PLAN.md`. Phases 1 and 2 are implemen
 
 - The test fixture is copyrighted: keep it in gitignored `fixtures/private/` and never commit score files (`*.musicxml`, `*.mxl`, `*.pdf`, `*.nwc`). Only exception: the MIT-licensed converter regression files in `fixtures/nwc2musicxml/`.
 
-## Planning Rules
-
-- Before planning or implementing the functionalities, ask the user about every decision that cannot be inferred from the repository, including edge cases where the right behavior could go either way. Never guess or assume requirements, constraints, or design directions.
+- Even in auto mode is on, before planning or implementing the functionalities, ask the user about every decision that cannot be inferred from the repository, including edge cases where the right behavior could go either way. Never guess or assume requirements, constraints, or design directions.
 - When interviewing the user or presenting multiple implementation options, briefly list the pros and cons of each option, and explicitly show your recommendation along with the reason for that recommendation.
 - Do not modify any code or start implementation until the user confirms and answers your questions.
 
